@@ -765,6 +765,7 @@ function buildNeighbourhood() {
 // ================================================================ THE TUNNEL (after it catches you)
 // A long bare concrete underpass, pitch dark except for the light you carry. Nothing hunts you here.
 // At the far end is a wooden door; opening it floods everything with white light and takes you on.
+const _lp = new THREE.Vector3();
 function buildTunnel() {
   const root = new THREE.Group();
   buildRoot = root;
@@ -859,8 +860,23 @@ function buildTunnel() {
   }
   L.floaters = floaters;
   const _head2 = new THREE.Vector3(), _tgt = new THREE.Vector3();
+  // laughter (Darren): starts faint and rare about 90 m from the door, then comes more often, louder and closer
+  let laughIn = 3;
+  const laughVoices = [130, 175, 240, 330];          // a deep laugh, two in between, a child's giggle
   L.update = (dt, time) => {
     camera.getWorldPosition(_head2);
+    const toDoor = _head2.z - zEnd;
+    if (toDoor < 90 && state === 'playing') {
+      const k = 1 - Math.max(0, toDoor - 3) / 87;    // 0 far away, 1 at the door
+      laughIn -= dt;
+      if (laughIn <= 0) {
+        laughIn = (7 - 5.6 * k) * (0.6 + Math.random() * 0.8);
+        const r = 6 - 3.5 * k, a = Math.random() * Math.PI * 2;
+        _lp.set(clamp(_head2.x + Math.cos(a) * r, -Wd / 2, Wd / 2), 0.6 + Math.random() * 1.6, _head2.z + Math.sin(a) * r - 2 * k);
+        sfx.laugh(_lp, 0.06 + 0.5 * k * k, laughVoices[Math.floor(Math.random() * laughVoices.length)]);
+        if (k > 0.7 && Math.random() < 0.35) setTimeout(() => sfx.laugh(_lp.clone().setX(-_lp.x), 0.4 * k, laughVoices[3]), 250);   // others join in
+      }
+    }
     for (const f of floaters) {
       const p = f.mesh.position;
       if (!f.awake && Math.abs(p.z - _head2.z) < 5) f.awake = true;
@@ -2077,6 +2093,35 @@ const sfx = (() => {
         v.next = t + 0.4 + Math.random() * (2.2 - level * 1.5);   // shorter pauses as it gets louder
       }
     },
+    // a burst of eerie laughter ("ha-ha-ha-ha") from a point in space: a buzzy voice at `pitch` Hz pushed through
+    // "ah" vowel formants, chopped into syllables that slide down in pitch, with breath noise (the tunnel, Darren)
+    laugh(pos, vol, pitch) {
+      if (!ctx) return;
+      const t = ctx.currentTime, n = 4 + Math.floor(Math.random() * 5), step = 0.17 + Math.random() * 0.06;
+      const out = ctx.createGain(); out.gain.value = 0;
+      const pan = panner(); pan.refDistance = 2; setPos(pan, pos);
+      out.connect(pan); pan.connect(master); out.connect(wet);
+      const formants = [[800, 6, 1], [1150, 8, 0.6], [2600, 10, 0.25]].map(([f, q, gn]) => {
+        const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f * (pitch > 250 ? 1.15 : 1); b.Q.value = q;
+        const g = ctx.createGain(); g.gain.value = gn * 3; b.connect(g); g.connect(out); return b;
+      });
+      const o = ctx.createOscillator(); o.type = 'sawtooth';
+      const vib = ctx.createOscillator(); vib.frequency.value = 6; const vg = ctx.createGain(); vg.gain.value = pitch * 0.03;
+      vib.connect(vg); vg.connect(o.frequency);
+      const nz = ctx.createBufferSource(); nz.buffer = noiseBuf; nz.loop = true;
+      const ng = ctx.createGain(); ng.gain.value = 0.35;
+      nz.connect(ng);
+      for (const f of formants) { o.connect(f); ng.connect(f); }
+      for (let i = 0; i < n; i++) {
+        const ti = t + i * step, f0 = pitch * (1.12 - i * 0.04) * (0.95 + Math.random() * 0.1);
+        o.frequency.setValueAtTime(f0 * 1.08, ti); o.frequency.exponentialRampToValueAtTime(f0 * 0.85, ti + step * 0.8);
+        out.gain.setValueAtTime(0.0001, ti);
+        out.gain.exponentialRampToValueAtTime(vol * (1 - i * 0.06), ti + 0.025);
+        out.gain.exponentialRampToValueAtTime(0.0001, ti + step * 0.85);
+      }
+      const end = t + n * step + 0.1;
+      o.start(t); vib.start(t); nz.start(t); o.stop(end); vib.stop(end); nz.stop(end);
+    },
     step(pos) {
       if (!ctx) return;
       setPos(stepPanner, pos);
@@ -2874,7 +2919,7 @@ function startDesktop(withAudio = true) {
 deskBtn.addEventListener('click', () => startDesktop(true));
 
 // test hooks (used by the automated check; harmless in play)
-window.__game = { THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
+window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
   stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; },
   get L() { return L; }, get state() { return state; }, get found() { return found; } };
