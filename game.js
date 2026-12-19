@@ -769,7 +769,7 @@ function buildTunnel() {
   const root = new THREE.Group();
   buildRoot = root;
   const L = { name: 'tunnel', root, monster: null, uniques: [], uniqueBoxes: [], memories: [] };
-  const Wd = 8, Ht = 2.8, Len = 300, Tk = 0.4;      // Darren: a lot wider and super long (was 2.8 m x 80 m)
+  const Wd = 2.8, Ht = 2.4, Len = 300, Tk = 0.4;    // Darren: super long (was 80 m); width back to the original 2.8 m
   // Darren's concrete photo; mirrored repeats hide the seams of a non-tiling photo
   PHOTO.tunnel_wall.wrapS = PHOTO.tunnel_wall.wrapT = PHOTO.tunnel_wall_n.wrapS = PHOTO.tunnel_wall_n.wrapT = THREE.MirroredRepeatWrapping;
   const wallMat = photoMat('tunnel_wall');
@@ -834,7 +834,7 @@ function buildTunnel() {
     z -= 4.5 * Math.pow(1 - t, 1.8) + 0.35;        // spacing shrinks from ~5 m to a third of a metre
   }
   // the end wall around the door is crowded with them
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 160; i++) {
     const w = 0.14 + rand() * 0.28, x = (rand() - 0.5) * (Wd - w), y = 0.25 + rand() * 2.05;
     if (x + w / 2 > -0.15 && x - w / 2 < 0.95 && y < 2.1) continue;            // keep the door itself clear
     addEye(x, y, zEnd + 0.005, w, 0, 0, (rand() - 0.5) * 0.4, false);
