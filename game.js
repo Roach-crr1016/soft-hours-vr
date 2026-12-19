@@ -1158,8 +1158,8 @@ function buildVoid() {
 
 // ================================================================ LEVEL 4: the grassy plain
 // Darren (2026-12-19): level 4 is a grass plain on a hill, closed in by flat baby-blue walls and roof
-// (the blue he picked from the roof of the earlier version). Gameplay kept from the old pool maze (my choice):
-// the watcher creeps up when unseen while you climb to the black doorway on the hilltop (music boxes removed per Darren).
+// (the blue he picked from the roof of the earlier version). The pale figure goes through stages over 3 minutes
+// (see below), then a black door rises in the middle of the map. Getting caught means a jumpscare and level 1 again.
 const PLAIN_BLUE = 0x6f8096;
 const HALF = 30;                 // the plain is 60 m x 60 m inside its walls
 const PW_H = 16;                 // wall / roof height (the hilltop is ~5 m up)
@@ -1198,6 +1198,28 @@ function buildPlainLevel() {
     w.rotation.y = ang;
     root.add(w);
   }
+  // Darren's cloud pictures (cut out to PNGs) on the walls: spread out, only two per wall
+  const cloudTex = [1, 2, 3, 4].map((n) => { const t = photo(`plain_cloud${n}.png`); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; });
+  const cloudAspect = [592 / 286, 570 / 376, 384 / 152, 570 / 272];
+  let ci = Math.floor(rand() * 4);
+  for (let k = 0; k < 4; k++) {
+    const ang = k * Math.PI / 2;
+    for (let j = 0; j < 2; j++) {
+      const n = ci++ % 4;
+      const w = 8 + rand() * 4, h = w / cloudAspect[n];
+      const along = (j === 0 ? -1 : 1) * (8 + rand() * 12);          // one each side of the wall's middle
+      const y = 7.5 + rand() * 5 + (j ^ (k & 1)) * 1.5;
+      const c = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ map: cloudTex[n], transparent: true, depthWrite: false, fog: false }));
+      const inX = -Math.sin(ang), inZ = -Math.cos(ang);                // wall position direction
+      const tx = Math.cos(ang), tz = -Math.sin(ang);                   // along the wall
+      c.position.set(inX * (HALF - 0.05) + tx * along, y, inZ * (HALF - 0.05) + tz * along);
+      c.rotation.y = ang;
+      if (rand() < 0.5) c.scale.x = -1;                                // mirror some so repeats look different
+      c.renderOrder = 1;
+      root.add(c);
+    }
+  }
   const roof = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), blue);
   roof.rotation.x = Math.PI / 2;
   roof.position.y = PW_H - 0.03;
@@ -1209,36 +1231,153 @@ function buildPlainLevel() {
   colliders.push(new THREE.Box3(new THREE.Vector3(HALF, -2, -HALF), new THREE.Vector3(HALF + T2, PW_H, HALF)));
   colliders.push(new THREE.Box3(new THREE.Vector3(-HALF, PW_H, -HALF), new THREE.Vector3(HALF, PW_H + 1, HALF)));
 
-  // the exit: a lone black doorway standing on top of the hill
-  const dz = HILL_Z, dy = plainHeight(0, dz);
+  // the exit: a black doorway that rises out of the ground in the middle of the map at 3:00 (Darren)
+  const dy = plainHeight(0, 0);
   const slab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.6, 0.25), new THREE.MeshBasicMaterial({ color: 0x050506 }));
-  slab.position.set(0, dy + 1.1, dz);
+  slab.position.set(0, dy - 1.6, 0);
+  slab.visible = false;
   root.add(slab);
-  colliders.push(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, dy + 1.1, dz - 0.05), new THREE.Vector3(1.3, 2.6, 0.15)));
+  const doorBox = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, dy + 1.1, -0.05), new THREE.Vector3(1.3, 2.6, 0.15));
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,255,255,1)'), depthWrite: false, transparent: true, opacity: 0 }));
   glow.scale.set(3.2, 3.8, 1);
-  glow.position.set(0, dy + 1.2, dz + 0.2);
+  glow.position.set(0, dy + 1.2, 0.2);
   root.add(glow);
-  L.exitPoint = new THREE.Vector3(0, dy + 1.1, dz + 0.4);
+  L.exitPoint = new THREE.Vector3(0, dy + 1.1, 0.4);
   L.exitGlow = glow.material;
   L.exitMaxOpacity = 0.55;
+  L.exitAlways = false;          // becomes true once the door has risen
 
   L.start = new THREE.Vector3(0, plainHeight(0, HALF - 4), HALF - 4);
-  L.startYaw = 0;            // facing up the hill to the black doorway
-  // Darren (2026-12-19): no music boxes here; the hilltop doorway is open from the start, and no music-box tune plays
-  L.exitAlways = true;
-  L.noMusic = true;
+  L.startYaw = 0;            // facing up the hill
+  L.noMusic = true;          // no music boxes on this level (Darren)
   L.hudText = '';
-  L.intro = ['climb the hill.', 'it only moves when you are not looking.'];
+  L.intro = ['it seems friendly.'];
   L.exitText = [];
-  L.wrap = () => {};
-  L.placeMonsterFar = (minDist) => {
-    camera.getWorldPosition(_head);
-    for (let tries = 0; tries < 80; tries++) {
-      const x = (rand() * 2 - 1) * (HALF - 3), z = (rand() * 2 - 1) * (HALF - 3);
-      if (Math.hypot(x - _head.x, z - _head.z) > minDist) { L.monster.group.position.set(x, plainHeight(x, z), z); return; }
+  L.caughtNext = 'neighbourhood';   // caught at any point: jumpscare, then you drop out of the sky into level 1
+
+  // ---- the monster's stages (Darren, 2026-12-19), by time on this level:
+  // 0:00 friendly, stands still · 0:30 a little dimmer, wanders, still friendly ·
+  // 1:30 darker, red eyes, walks at the nearest player, whispering · 2:15 pure black, red eyes, runs at them ·
+  // 3:00 the door rises in the middle; it keeps chasing, faster and faster, screaming, while the screen turns red
+  const STAGE_AT = [30, 90, 135, 180];
+  const stageOf = (t) => (t < STAGE_AT[0] ? 0 : t < STAGE_AT[1] ? 1 : t < STAGE_AT[2] ? 2 : t < STAGE_AT[3] ? 3 : 4);
+  L.stage = () => stageOf(levelTime);
+  L.canCatch = () => L.stage() >= 2;
+  L.friendly = () => L.stage() < 2;
+  const SHADE = [1, 0.82, 0.5, 0.02, 0];   // how bright it looks (0 = pure black)
+  let shade = 1, wanderTo = null, screamIn = 2, rose = false, rising = false;
+  L.whisper = () => {
+    const st = L.stage();
+    if (st < 2 || state !== 'playing') return 0;
+    return clamp(1.1 - watcher.dist / 22, 0.2, 1);
+  };
+  L.update = (dt) => {
+    const st = L.stage(), lt = levelTime;
+    // colour: eases toward the stage's darkness; red eyes from 1:30
+    shade += (SHADE[st] - shade) * Math.min(1, dt * 2.5);
+    watcher.setShade(shade);
+    watcher.redEyes.visible = st >= 2;
+    // 3:00: the door rises out of the grass with a rumble
+    if (st === 4 && !rose) {
+      if (!rising) { rising = true; slab.visible = true; sfx.heartbeat(1); for (const h of hands) haptic(h, 0.7, 600); say(['the door has come.'], 3, '#c0142a'); }
+      const p = clamp((lt - STAGE_AT[3]) / 4, 0, 1);
+      slab.position.set((Math.random() - 0.5) * 0.04 * (1 - p), dy - 1.6 + 2.7 * p, 0);
+      if (p >= 1) { rose = true; slab.position.set(0, dy + 1.1, 0); colliders.push(doorBox); L.exitAlways = true; }
     }
-    L.monster.group.position.set(HALF - 3, plainHeight(HALF - 3, -HALF + 3), -HALF + 3);
+    // after 3:00 the screen goes redder and redder
+    const red = st === 4 && state === 'playing' ? Math.min(0.6, (lt - STAGE_AT[3]) / 90 * 0.6) * (0.85 + 0.15 * Math.sin(lt * 5)) : 0;
+    redWash.visible = red > 0.005;
+    redWash.material.opacity = red;
+    // after 3:00 it screams every few seconds
+    if (st === 4 && state === 'playing') {
+      screamIn -= dt;
+      if (screamIn <= 0) { screamIn = 4 + Math.random() * 4; sfx.bloodScream(_wHead.clone()); }
+    }
+  };
+  L.stepMonster = (dt) => {
+    const M = watcher, w = M.group, st = L.stage(), lt = levelTime;
+    camera.getWorldPosition(_head);
+    _wHead.copy(w.position); _wHead.y = w.position.y + M.headY;
+    M.dist = Math.hypot(_head.x - w.position.x, _head.z - w.position.z);
+    camera.getWorldDirection(_fwd);
+    _wdir.copy(_wHead).sub(_head).normalize();
+    M.seen = _fwd.dot(_wdir) > Math.cos(0.75) && M.dist < 40;
+    // the nearest player (this one or a friend in the room)
+    let tx = _head.x, tz = _head.z, td = M.dist;
+    if (net) for (const r of net.remotes.values()) {
+      if (!r.here) continue;
+      const d = Math.hypot(r.head.x - w.position.x, r.head.z - w.position.z);
+      if (d < td) { td = d; tx = r.head.x; tz = r.head.z; }
+    }
+    let sp = 0, gx = tx, gz = tz;
+    if (st === 1) {               // wanders about, harmless
+      if (!wanderTo || Math.hypot(wanderTo.x - w.position.x, wanderTo.z - w.position.z) < 1) {
+        wanderTo = new THREE.Vector2((Math.random() * 2 - 1) * (HALF - 4), (Math.random() * 2 - 1) * (HALF - 4));
+      }
+      gx = wanderTo.x; gz = wanderTo.y; sp = 0.7;
+    } else if (st === 2) sp = 1.6;                                  // walking pace
+    else if (st === 3) sp = 3.6;                                    // running
+    else if (st === 4) sp = Math.min(6.5, 3.6 + (lt - STAGE_AT[3]) * 0.05);   // faster and faster
+    const dx = gx - w.position.x, dz = gz - w.position.z, dd = Math.hypot(dx, dz);
+    if (st === 0) w.rotation.y = Math.atan2(tx - w.position.x, tz - w.position.z);
+    else if (dd > 0.01) w.rotation.y = Math.atan2(dx, dz);
+    if (sp > 0 && dd > 0.3) {
+      w.position.x += (dx / dd) * sp * dt;
+      w.position.z += (dz / dd) * sp * dt;
+      L.clampMonster(w.position);
+      M.stepTimer -= dt * (sp / 1.4);
+      if (M.stepTimer <= 0) { M.stepTimer = 0.75; if (M.dist < 18) sfx.step(_wHead); }
+    }
+    if (st >= 2 && M.dist < T.catchDist && Math.abs(_head.y - w.position.y) < 4.6) caught();
+  };
+  // the jumpscare: a loud scream and red eyes in every direction you look, then black
+  L.caughtHold = 3.6;
+  let swarm = null;
+  L.onCaught = () => {
+    camera.getWorldPosition(_head);
+    swarm = new THREE.Group();
+    swarm.position.copy(_head);
+    for (let i = 0; i < 220; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: EYE_TEX, depthTest: false, depthWrite: false, transparent: true }));
+      const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = 0.7 + Math.random() * 2.2;
+      sp.position.set(Math.sqrt(1 - u * u) * Math.cos(th) * r, u * r, Math.sqrt(1 - u * u) * Math.sin(th) * r);
+      const sc = (0.25 + Math.random() * 0.6) * r * 0.6;
+      sp.scale.set(sc * 1.5, sc, 1);
+      sp.material.rotation = (Math.random() - 0.5) * 0.6;
+      sp.renderOrder = 26;
+      sp.userData.ph = Math.random() * 6;
+      swarm.add(sp);
+    }
+    swarm.visible = false;
+    root.add(swarm);
+    sfx.scream();
+    sfx.bloodScream(_head.clone());
+    setTimeout(() => sfx.bloodScream(_head.clone()), 900);
+    skyDrop = true;
+  };
+  L.stepCaught = (t) => {
+    fade.material.color.set(t < 2.9 ? 0x8a0008 : 0x000000);
+    if (t < 2.9) {
+      fade.material.opacity = t < 0.25 ? 0 : 0.25 + Math.random() * 0.35;
+      if (swarm) {
+        swarm.visible = t > 0.2;
+        camera.getWorldPosition(swarm.position);
+        for (const e of swarm.children) {
+          const k = 1 + 0.25 * Math.sin(t * 18 + e.userData.ph);
+          e.material.opacity = Math.random() < 0.06 ? 0.2 : 1;
+          e.scale.y = Math.abs(e.scale.x / 1.5) * k;
+        }
+      }
+      for (const h of hands) if (Math.random() < 0.1) haptic(h, 1, 80);
+    } else {
+      if (swarm) swarm.visible = false;
+      fade.material.opacity = clamp((t - 2.9) / 0.5, 0, 1);
+    }
+  };
+  L.dispose = () => { redWash.visible = false; watcher.setShade(1); watcher.redEyes.visible = false; };
+  L.wrap = () => {};
+  L.placeMonsterFar = () => {      // it starts friendly, standing in plain view a little way up the hill
+    L.monster.group.position.set(2.5, plainHeight(2.5, HALF - 13), HALF - 13);
   };
   L.clampMonster = (p) => { p.x = clamp(p.x, -HALF + 1, HALF - 1); p.z = clamp(p.z, -HALF + 1, HALF - 1); p.y = plainHeight(p.x, p.z); return p; };
   L.env = () => {
@@ -1255,6 +1394,12 @@ function buildPlainLevel() {
 }
 
 // ================================================================ monsters
+const EYE_TEX = (() => { const t = photo('tunnel_eye.png'); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; })();
+// red screen wash for level 4 after 3:00 (camera child, so it shows in VR)
+const redWash = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.3),
+  new THREE.MeshBasicMaterial({ color: 0xc4000c, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+redWash.position.z = -0.105; redWash.renderOrder = 24; redWash.visible = false;
+let skyDrop = false;   // set when level 4 catches you: the next level starts with you falling out of the sky
 // Level 2: tall pale smiling figure
 const watcher = (() => {
   const g = new THREE.Group();
@@ -1270,9 +1415,22 @@ const watcher = (() => {
   head.position.y = 2.9;
   head.rotation.y = -Math.PI / 2;
   g.add(torso, legL, legR, armL, armR, neck, head);
+  // red eyes (tunnel_eye.png) that cover its painted ones from its third stage on level 4
+  const redEyes = new THREE.Group();
+  const eyeMat = new THREE.MeshBasicMaterial({ map: EYE_TEX, transparent: true, alphaTest: 0.05, fog: false });
+  for (const x of [-0.085, 0.085]) {
+    const e = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.13), eyeMat);
+    e.position.set(x, 2.93, 0.275);
+    e.rotation.y = x * 2.2;
+    redEyes.add(e);
+  }
+  redEyes.visible = false;
+  g.add(redEyes);
+  const base = [[skin, new THREE.Color(0xfbf1f4)], [cloth, new THREE.Color(0xf3c9dc)], [head.material, new THREE.Color(0xffffff)]];
+  const setShade = (k) => { const lin = Math.pow(k, 2.2); for (const [m, c] of base) m.color.copy(c).multiplyScalar(lin); };   // k is perceived brightness
   g.visible = false;
   scene.add(g);
-  return { group: g, headY: 2.6, scareY: 2.8, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99 };
+  return { group: g, headY: 2.6, scareY: 2.8, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99, redEyes, setShade };
 })();
 
 // TV-static skin (used to be level 1's monster)
@@ -1466,6 +1624,7 @@ omen.position.z = -0.11;          // just behind the TV static layers, so the st
 omen.renderOrder = 25;
 omen.visible = false;
 camera.add(omen);
+camera.add(redWash);
 
 // ---------------------------------------------------------------- 1930s television
 // Two quads stuck just in front of the eyes, so it works in the headset as well as on desktop:
@@ -1634,7 +1793,7 @@ function stepHands(dt) {
     velocity.divideScalar(velHist.length);
   } else {
     velHist.length = 0;
-    velocity.y -= T.gravity * dt;
+    velocity.y = Math.max(velocity.y - T.gravity * dt, -15);
     velocity.multiplyScalar(1 - T.airDrag * dt);
     rig.position.addScaledVector(velocity, dt);
   }
@@ -1700,7 +1859,7 @@ function stepDesktop(dt) {
   velocity.x += (want.x - velocity.x) * Math.min(1, 10 * dt * k);
   velocity.z += (want.z - velocity.z) * Math.min(1, 10 * dt * k);
   if (keys.Space && grounded) velocity.y = 4.2;
-  velocity.y -= T.gravity * dt;
+  velocity.y = Math.max(velocity.y - T.gravity * dt, -15);
   rig.position.addScaledVector(velocity, dt);
 }
 
@@ -2005,7 +2164,7 @@ function disposeTree(o) {
 let levelSeed = 0;
 const wrapOff = new THREE.Vector3();
 function loadLevel(name, withSeed) {
-  if (L) { scene.remove(L.root); disposeTree(L.root); if (L.monster) L.monster.group.visible = false; }
+  if (L) { scene.remove(L.root); disposeTree(L.root); if (L.monster) L.monster.group.visible = false; if (L.dispose) L.dispose(); }
   colliders.length = 0;
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
   levelSeed = seed;
@@ -2028,6 +2187,7 @@ function resetGame() {
   found = 0;
   for (const m of L.memories) { m.taken = false; m.group.visible = true; m.group.position.copy(m.base); }
   rig.position.set(L.start.x, L.start.y + 0.2, L.start.z);
+  if (skyDrop) { skyDrop = false; rig.position.y += 40; }   // caught on level 4: you fall back into level 1 from the sky
   yaw = L.startYaw;
   rig.rotation.set(0, L.startYaw, 0);
   velocity.set(0, 0, 0); velHist.length = 0;
@@ -2056,6 +2216,7 @@ function nearestMemory(p) {
 
 const _wdir = new THREE.Vector3(), _fwd = new THREE.Vector3(), _wHead = new THREE.Vector3();
 function stepMonster(dt) {
+  if (L.stepMonster) return L.stepMonster(dt);
   const M = L.monster, w = M.group;
   camera.getWorldPosition(_head);
   _wHead.copy(w.position); _wHead.y = M.headY;
@@ -2105,6 +2266,7 @@ function stepMonsterRemote(dt) {
   if (live) {
     _monT.set(m.x + wrapOff.x, 0, m.z + wrapOff.z);
     wrapNear(_monT, _head);
+    if (L.groundAt) _monT.y = L.groundAt(_monT.x, _monT.z);
     if (_monT.distanceTo(w.position) > 3) w.position.copy(_monT); else w.position.lerp(_monT, Math.min(1, dt * 10));
     w.rotation.y = m.ry;
   }
@@ -2113,7 +2275,7 @@ function stepMonsterRemote(dt) {
   camera.getWorldDirection(_fwd);
   _wdir.copy(_wHead).sub(_head).normalize();
   M.seen = _fwd.dot(_wdir) > Math.cos(0.75) && M.dist < 40 && lineOfSight(_head, _wHead);
-  if (live && levelTime > 1.5 && M.dist < T.catchDist && _head.y < 4.6) caught();
+  if (live && levelTime > 1.5 && (!L.canCatch || L.canCatch()) && M.dist < T.catchDist && _head.y - w.position.y < 4.6) caught();
 }
 
 // in the endless street, bring a shared position to the copy of it nearest `ref`
@@ -2133,12 +2295,14 @@ function doCaught() {
   if (state !== 'playing') return;
   const M = L.monster;
   state = 'caught'; stateTimer = 0;
+  redWash.visible = false;
   camera.getWorldPosition(_head);
   camera.getWorldDirection(_fwd);
   _fwd.y = 0; _fwd.normalize();
   M.group.position.set(_head.x + _fwd.x * 0.6, _head.y - M.scareY, _head.z + _fwd.z * 0.6);
   M.group.rotation.y = Math.atan2(-_fwd.x, -_fwd.z);
-  sfx.scream();
+  if (L.groundAt) M.group.position.y = _head.y - M.scareY;
+  if (L.onCaught) L.onCaught(); else sfx.scream();
   for (const h of hands) haptic(h, 1, 900);
   say(['it found you.'], 4, '#a0304f');
 }
@@ -2146,6 +2310,7 @@ function doCaught() {
 function doFinish() {
   if (state !== 'playing') return;
   state = 'exiting'; stateTimer = 0;
+  redWash.visible = false;
   if (L.name === 'void') sfx.heartbeat(1); else sfx.win();
   if (L.next === 'end') say(['you woke up.', '...didn\'t you?'], 8);
   else if (L.name === 'tunnel') say([], 1);
@@ -2206,7 +2371,7 @@ function loop() {
     if (L.update) L.update(dt, time);
     stepPickups();
 
-    const threat = M ? clamp(1 - M.dist / 14, 0, 1) : 0;
+    const threat = M && !(L.friendly && L.friendly()) ? clamp(1 - M.dist / 14, 0, 1) : 0;
     hemi.intensity = L.hemiBase * (1 - threat * 0.35 * (Math.random() < threat * 0.3 ? 1 : 0.3));
     sfx.threat(threat, M ? M.seen : false);
     sfx.hiss(M === stalker ? _wHead : null, threat);
@@ -2217,9 +2382,12 @@ function loop() {
     if (threat > 0.25 && heartTimer <= 0) { sfx.heartbeat(threat * 0.6); heartTimer = 1.1 - threat * 0.6; }
   } else if (state === 'caught') {
     stateTimer += dt;
-    fade.material.color.set(0x000000);
-    fade.material.opacity = clamp((stateTimer - 0.9) / 0.5, 0, 1);
-    if (stateTimer > 2.6) {
+    if (L.stepCaught) L.stepCaught(stateTimer);
+    else {
+      fade.material.color.set(0x000000);
+      fade.material.opacity = clamp((stateTimer - 0.9) / 0.5, 0, 1);
+    }
+    if (stateTimer > (L.caughtHold || 2.6)) {
       if (net) { if (net.host) net.advance(L.caughtNext || L.name); }   // others wait for the host's word
       else {
         if (L.caughtNext) loadLevel(L.caughtNext);   // level 1: being caught is the way out
@@ -2558,7 +2726,7 @@ deskBtn.addEventListener('click', () => startDesktop(true));
 
 // test hooks (used by the automated check; harmless in play)
 window.__game = { THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
-  stalker, watcher, loadLevel, resetGame, wrapOff, loop,
+  stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; },
   get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);
