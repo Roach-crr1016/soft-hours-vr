@@ -1358,7 +1358,27 @@ function buildPlainLevel() {
     const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
     const eyeW = new THREE.Vector3(); eyeP.getWorldPosition(eyeW);
     spots2.push({ x: p.x, z: p.z });
-    return { group: g, inv, eyeW, HW, HD, TK, WH };
+    // a working front door (Darren): hinged on the left, swings inwards when you (or anyone) come up to it and
+    // push it with your hands or walk into it, and swings shut again once nobody is near it
+    const pivot = new THREE.Group();
+    pivot.position.set(-DW / 2 + 0.02, 0, HD / 2 - TK / 2);
+    g.add(pivot);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(DW - 0.04, DH - 0.03, 0.07), new THREE.MeshLambertMaterial({ color: 0xf6f4ee }));
+    leaf.position.set((DW - 0.04) / 2, (DH - 0.03) / 2, 0);
+    pivot.add(leaf);
+    for (const [y, h] of [[0.55, 0.7], [1.5, 0.6]]) for (const sz of [-1, 1]) {                // raised panels both sides
+      const pan = new THREE.Mesh(new THREE.BoxGeometry(DW - 0.4, h, 0.02), new THREE.MeshLambertMaterial({ color: 0xe4e0d6 }));
+      pan.position.set((DW - 0.04) / 2, y + h / 2, sz * 0.045); pivot.add(pan);
+    }
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshLambertMaterial({ color: 0x8a6a2a }));
+    knob.position.set(DW - 0.2, 1.0, 0.07); pivot.add(knob);
+    const knob2 = knob.clone(); knob2.position.z = -0.07; pivot.add(knob2);
+    g.updateMatrixWorld(true);
+    const doorBox = new THREE.Box3().setFromObject(leaf);
+    const doorBoxClosed = doorBox.clone();
+    colliders.push(doorBox);
+    const doorCentre = new THREE.Vector3(0, 1.1, HD / 2 - TK / 2).applyMatrix4(g.matrixWorld);
+    return { group: g, inv, eyeW, HW, HD, TK, WH, pivot, doorBox, doorBoxClosed, doorCentre, doorAng: 0, doorOpen: false };
   })();
   const _hl = new THREE.Vector3(), _hd = new THREE.Vector3(), _he = new THREE.Vector3();
   const lookingAtHouseEye = () => {
@@ -1370,6 +1390,27 @@ function buildPlainLevel() {
     return _hd.dot(_he.copy(H.eyeW).sub(_hl).normalize()) > Math.cos(THREE.MathUtils.degToRad(22));
   };
   L.eyeHouse = eyeHouse;
+  const _dp = new THREE.Vector3();
+  const stepDoor = (dt) => {
+    const H = eyeHouse;
+    // anyone close to it? (your head or hands, or another player's head)
+    let near = false;
+    camera.getWorldPosition(_dp);
+    if (_dp.distanceTo(H.doorCentre) < 1.6) near = true;
+    for (const h of hands) if (h.has && handWorld(h, _dp).distanceTo(H.doorCentre) < 0.9) near = true;
+    if (net) for (const r of net.remotes.values()) if (r.here && r.head.distanceTo(H.doorCentre) < 1.5) near = true;
+    if (near && !H.doorOpen) { H.doorOpen = true; sfx.creak(H.doorCentre); }
+    if (!near && H.doorOpen && H.doorAng > 1.5) {
+      // shut it again once nobody is within a few metres
+      camera.getWorldPosition(_dp);
+      if (_dp.distanceTo(H.doorCentre) > 3.5) H.doorOpen = false;
+    }
+    const target = H.doorOpen ? 1.75 : 0;
+    H.doorAng += clamp(target - H.doorAng, -dt * 2.6, dt * 2.6);
+    H.pivot.rotation.y = H.doorAng;                         // swings inwards
+    // while it's open (even partly) it no longer blocks the doorway
+    if (H.doorAng > 0.25) H.doorBox.makeEmpty(); else H.doorBox.copy(H.doorBoxClosed);
+  };
   for (let i = 0; i < 3; i++) { const p = freeSpot(40); if (p) addProp(houseTex, 9, 9 * 414 / 426, p.x, p.z, [5.5, 6.5]); }
   for (let i = 0; i < 7; i++) { const p = freeSpot(22); if (p) addProp(lampTex, 6.5 * 240 / 800, 6.5, p.x, p.z, [0.3, 6.2]); }
   const _pc = new THREE.Vector3();
@@ -1430,6 +1471,7 @@ function buildPlainLevel() {
     if (angryAt < 0 && net) for (const r of net.remotes.values()) if (r.here && r.ag) anger();
     // the eye in the house: step inside and look at it
     if (angryAt < 0 && state === 'playing' && lookingAtHouseEye()) anger();
+    stepDoor(dt);
     // colour: pink while friendly, black (fast) once angry
     shade += ((angryAt < 0 ? 1 : 0) - shade) * Math.min(1, dt * (angryAt < 0 ? 4 : 2.5));
     watcher.setShade(shade);
@@ -2504,6 +2546,20 @@ const sfx = (() => {
       if (!ctx) return;
       [0, 4, 7, 12, 16].forEach((n, i) => note(1046 * Math.pow(2, n / 12), ctx.currentTime + i * 0.09, 0.2, wet));
       [0, 4, 7, 12, 16].forEach((n, i) => note(1046 * Math.pow(2, n / 12), ctx.currentTime + i * 0.09, 0.15, master));
+    },
+    // a slow wooden door creak: a scratchy low tone that wobbles in pitch
+    creak(pos) {
+      if (!ctx) return;
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), bp = ctx.createBiquadFilter();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(70, t);
+      for (let i = 1; i <= 8; i++) o.frequency.linearRampToValueAtTime(60 + Math.random() * 90, t + i * 0.09);
+      bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 3;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.05);
+      g.gain.setValueAtTime(0.35, t + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+      const pan = panner(); if (pos) setPos(pan, pos);
+      o.connect(bp); bp.connect(g); g.connect(pan); pan.connect(master);
+      o.start(t); o.stop(t + 0.9);
     },
     // play Darren's scream; near (or no pos) it is full blast, far away it still carries a long way
     screamClip(pos) {
