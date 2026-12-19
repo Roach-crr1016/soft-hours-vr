@@ -740,6 +740,7 @@ function buildNeighbourhood() {
     for (const p of L.uniquePoints) { p.x += dx; p.z += dz; }
     const v = new THREE.Vector3(dx, 0, dz);
     for (const b of L.uniqueBoxes) b.translate(v);
+    if (net) for (const r of net.remotes.values()) r.shift(v);   // other players stay put in the world too
     rig.updateMatrixWorld(true);
   };
   L.placeMonsterFar = (minDist) => {
@@ -2446,7 +2447,6 @@ function loadLevel(name, withSeed) {
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
-  if (net) net.sent = false;
   L = name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   groundAt = L.groundAt || null;
@@ -2517,12 +2517,10 @@ function stepMonster(dt) {
 
   if (M.timer > 0) { M.timer -= dt; return; }
   if (!seenByAny) {
-    const sp = T.watcherSpeed + found * T.watcherSpeedPer + Math.min(levelTime / 60, 2.5) * 0.6;
-    if (td > 26 && self) { // too far and out of sight: it simply is closer now
-      const back = _fwd.clone().setY(0).normalize().multiplyScalar(-15);
-      w.position.set(_head.x + back.x, 0, _head.z + back.z);
-      L.clampMonster(w.position);
-    } else if (td > 0.01) {
+    let sp = T.watcherSpeed + found * T.watcherSpeedPer + Math.min(levelTime / 60, 2.5) * 0.6;
+    // Darren (2026-12-19): it never teleports. When it has fallen far behind it just moves faster (only while unseen).
+    if (td > 26) sp *= Math.min(4, 1 + (td - 26) / 12);
+    if (td > 0.01) {
       w.position.x += (dx / td) * sp * dt;
       w.position.z += (dz / td) * sp * dt;
     }
@@ -2538,11 +2536,11 @@ const _monT = new THREE.Vector3();
 function stepMonsterRemote(dt) {
   const M = L.monster, w = M.group;
   camera.getWorldPosition(_head);
-  const m = net.mon;
-  const live = m && m.lv === levelName;
+  const m = net.mons[levelName];
+  const live = m && m.lv === levelName && performance.now() - m.at < 2000;
   if (live) {
     _monT.set(m.x + wrapOff.x, 0, m.z + wrapOff.z);
-    wrapNear(_monT, _head);
+    wrapNear(_monT, keepRef(w.position, _head));
     if (L.groundAt) _monT.y = L.groundAt(_monT.x, _monT.z);
     if (_monT.distanceTo(w.position) > 3) w.position.copy(_monT); else w.position.lerp(_monT, Math.min(1, dt * 10));
     w.rotation.y = m.ry;
@@ -2555,6 +2553,11 @@ function stepMonsterRemote(dt) {
   if (live && levelTime > 1.5 && (!L.canCatch || L.canCatch()) && M.dist < T.catchDist && _head.y - w.position.y < 4.6) caught();
 }
 
+// in the endless street, pick which copy of a repeating position to show. Use the copy nearest to where the thing is
+// already drawn (so it moves smoothly and never jumps a whole block), unless it is far off in the haze anyway.
+function keepRef(shown, head) {
+  return Math.hypot(shown.x - head.x, shown.z - head.z) < 60 ? shown : head;
+}
 // in the endless street, bring a shared position to the copy of it nearest `ref`
 function wrapNear(v, ref) {
   const t = L && L.tile;
@@ -2564,9 +2567,11 @@ function wrapNear(v, ref) {
   return v;
 }
 
-// in multiplayer, getting caught and opening the door happen to everyone at once (the host decides)
-function caught() { if (state !== 'playing') return; if (net) net.event('c'); else doCaught(); }
-function finishLevel() { if (state !== 'playing') return; if (net) net.event('f'); else doFinish(); }
+// every player is their own person (Darren, 2026-12-19): getting caught or going through a door only happens to
+// you; the others carry on where they are. Everyone in the same level shares the same world (same seed per room).
+function caught() { if (state !== 'playing') return; doCaught(); }
+function finishLevel() { if (state !== 'playing') return; doFinish(); }
+function goToLevel(name) { loadLevel(name, net ? net.seedFor(name) : undefined); }
 
 function doCaught() {
   if (state !== 'playing') return;
@@ -2644,7 +2649,7 @@ function loop() {
     if (rig.position.y < -15) { rig.position.set(L.start.x, L.start.y + 1, L.start.z); velocity.set(0, 0, 0); }
     levelTime += dt;
     const M = L.monster;
-    if (M) { if (net && !net.host) stepMonsterRemote(dt); else stepMonster(dt); }
+    if (M) { if (net && !net.ownsMonster()) stepMonsterRemote(dt); else stepMonster(dt); }
     if (L.update) L.update(dt, time);
     stepPickups();
 
@@ -2665,11 +2670,8 @@ function loop() {
       fade.material.opacity = clamp((stateTimer - 0.9) / 0.5, 0, 1);
     }
     if (stateTimer > (L.caughtHold || 2.6)) {
-      if (net) { if (net.host) net.advance(L.caughtNext || L.name); }   // others wait for the host's word
-      else {
-        if (L.caughtNext) loadLevel(L.caughtNext);   // level 1: being caught is the way out
-        resetGame();
-      }
+      if (L.caughtNext) goToLevel(L.caughtNext);   // level 1: being caught is the way out
+      resetGame();
     }
   } else if (state === 'exiting') {
     stateTimer += dt;
@@ -2679,8 +2681,7 @@ function loop() {
     const hold = L.exitHold || (L.next === 'end' ? 9 : 3.5);
     if (stateTimer > hold) {
       const next = L.next === 'end' ? 'neighbourhood' : L.next;
-      if (net) { if (net.host) net.advance(next); }
-      else { loadLevel(next); resetGame(); }
+      goToLevel(next); resetGame();
     }
   }
   stepOwnArms();
@@ -2924,19 +2925,19 @@ class Remote {
     this.here = false;                     // in the same level as us
   }
   take(m) {
-    this.lv = m.lv; this.sees = !!m.s; this.got = true;
+    this.lv = m.lv; this.sees = !!m.s; this.got = true; this.at = performance.now();
     this.abs.fromArray(m.h); this.q.fromArray(m.q);
     this.hAbs = [m.l ? new THREE.Vector3().fromArray(m.l) : null, m.r ? new THREE.Vector3().fromArray(m.r) : null];
   }
   update(dt) {
     const a = this.av;
-    this.here = this.got && this.lv === levelName;
+    this.here = this.got && this.lv === levelName && performance.now() - this.at < 3000;
     for (const m of [a.head, a.body, ...a.hands, ...a.arms]) m.visible = this.here;
     if (!this.here) return;
     a.setMood(MOOD_OF[this.lv] || 0);
     camera.getWorldPosition(_head);
     this.head.copy(this.abs).add(wrapOff);
-    wrapNear(this.head, _head);
+    wrapNear(this.head, keepRef(a.head.position, _head));
     const k = Math.min(1, dt * 12);
     if (a.head.position.distanceTo(this.head) > 3) a.head.position.copy(this.head); else a.head.position.lerp(this.head, k);
     a.head.quaternion.slerp(this.q, k);
@@ -2954,6 +2955,7 @@ class Remote {
     });
     a.reach(0); a.reach(1);
   }
+  shift(v) { const a = this.av; for (const m of [a.head, a.body, ...a.hands]) m.position.add(v); }
   remove() { this.av.remove(); }
 }
 
@@ -2961,10 +2963,23 @@ class Net {
   constructor(isHost, onStatus) {
     this.host = isHost; this.onStatus = onStatus;
     this.code = ''; this.peer = null; this.conns = new Map(); this.hostConn = null;
-    this.remotes = new Map(); this.mon = null; this.sent = false; this.sendT = 0; this.count = 0; this.ready = false;
+    this.remotes = new Map(); this.mons = {}; this.sent = false; this.sendT = 0; this.count = 0; this.ready = false;
     this.heard = new Map(); this.beatT = 0;   // last time we heard from each connection; a heartbeat each second
   }
   status(t, ok) { this.onStatus(t, ok); }
+  // everyone in a room builds a given level from the same seed, so players who meet there see the same world
+  seedFor(name) {
+    let h = 2166136261;
+    for (const ch of this.code + ':' + name) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+    return h | 0;
+  }
+  myId() { return this.host ? 'host' : (this.peer && this.peer.id) || '~'; }
+  // the monster of a level is run by one of the players in it (the host first, then by id); the rest follow
+  ownsMonster() {
+    const me = this.myId();
+    for (const r of this.remotes.values()) if (r.here && (r.id === 'host' || (me !== 'host' && r.id < me))) return false;
+    return true;
+  }
   addRemote(id) { if (!this.remotes.has(id)) this.remotes.set(id, new Remote(id, this.count++)); return this.remotes.get(id); }
   dropRemote(id) { const r = this.remotes.get(id); if (r) { r.remove(); this.remotes.delete(id); updateCount(); } }
 
@@ -2972,7 +2987,10 @@ class Net {
     this.code = Array.from({ length: 4 }, () => CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]).join('');
     this.status('opening a room…');
     const peer = this.peer = new Peer(NET_PREFIX + this.code, peerOptions());
-    peer.on('open', () => { this.ready = true; this.status(this.code, true); });
+    peer.on('open', () => {
+      this.ready = true; this.status(this.code, true);
+      if (state === 'menu') goToLevel(levelName);    // rebuild the level from the room's seed
+    });
     peer.on('error', (err) => {
       if (err.type === 'unavailable-id') { peer.destroy(); this.startHost(); return; }   // code taken: pick another
       this.status('could not open a room (' + err.type + ')');
@@ -2996,7 +3014,10 @@ class Net {
       this.addRemote(c.peer).take(m);
       m.id = c.peer;
       this.broadcast(m, c.peer);                 // pass their pose on to everyone else
-    } else if (m.t === 'e' && m.lv === levelName) this.event(m.e);
+    } else if (m.t === 'm') {
+      m.at = performance.now(); this.mons[m.lv] = m;
+      this.broadcast(m, c.peer);                 // pass the monster on to everyone else
+    }
   }
   gone(id) {
     if (!this.conns.has(id)) return;
@@ -3022,20 +3043,15 @@ class Net {
     });
   }
   fromHost(m) {
-    if (m.t === 'w') {                            // welcome: build the same level from the same seed
-      loadLevel(m.lv, m.s);
+    if (m.t === 'w') {                            // welcome: build our level from the room's seed
+      goToLevel(levelName);
       if (state !== 'menu') resetGame();
       this.ready = true;
       this.status('joined ' + this.code, true);
-    } else if (m.t === 'l') {                     // the host moved everyone on
-      loadLevel(m.lv, m.s);
-      if (state !== 'menu') resetGame();
     } else if (m.t === 'p') {
       this.addRemote(m.id).take(m);
     } else if (m.t === 'm') {
-      this.mon = m;
-    } else if (m.t === 'e') {
-      if (m.lv === levelName) this.run(m.e);
+      m.at = performance.now(); this.mons[m.lv] = m;
     } else if (m.t === 'x') this.dropRemote(m.id);
   }
   lost() {
@@ -3045,19 +3061,6 @@ class Net {
     if (state !== 'menu') say(['the others are gone.'], 4);
     this.status('lost the host. playing alone now.');
     updateCount();
-  }
-
-  // something happened that moves the whole group (c = caught, f = opened the door)
-  event(e) {
-    if (this.host) { this.broadcast({ t: 'e', e, lv: levelName }); this.run(e); }
-    else if (!this.sent && this.hostConn && this.hostConn.open) { this.sent = true; this.hostConn.send({ t: 'e', e, lv: levelName }); }
-  }
-  run(e) { if (e === 'c') doCaught(); else doFinish(); }
-  advance(name) {
-    const sd = (Math.random() * 1e9) | 0;
-    loadLevel(name, sd);
-    resetGame();
-    this.broadcast({ t: 'l', lv: name, s: sd });
   }
 
   tick(dt) {
@@ -3082,11 +3085,13 @@ class Net {
     const hand = (h) => h.has && renderer.xr.isPresenting ? arr3(handWorld(h, new THREE.Vector3()).sub(wrapOff)) : 0;
     const pose = { t: 'p', id: 'host', lv: levelName, h: arr3(_np.sub(wrapOff)), q: _nq.toArray().map((x) => +x.toFixed(4)),
       l: hand(hands[0]), r: hand(hands[1]), s: !!(L.monster && L.monster.seen) };
+    const M = L.monster;
+    const mon = M && state === 'playing' && this.ownsMonster()
+      ? { t: 'm', lv: levelName, x: +(M.group.position.x - wrapOff.x).toFixed(3), z: +(M.group.position.z - wrapOff.z).toFixed(3), ry: +M.group.rotation.y.toFixed(3) } : null;
     if (this.host) {
       this.broadcast(pose);
-      const M = L.monster;
-      if (M) this.broadcast({ t: 'm', lv: levelName, x: +(M.group.position.x - wrapOff.x).toFixed(3), z: +(M.group.position.z - wrapOff.z).toFixed(3), ry: +M.group.rotation.y.toFixed(3) });
-    } else if (this.hostConn && this.hostConn.open) this.hostConn.send(pose);
+      if (mon) this.broadcast(mon);
+    } else if (this.hostConn && this.hostConn.open) { this.hostConn.send(pose); if (mon) this.hostConn.send(mon); }
   }
 }
 

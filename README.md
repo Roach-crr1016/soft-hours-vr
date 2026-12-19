@@ -63,9 +63,10 @@ When the game opens, a black **flashing-lights warning** screen comes first (sei
 The menu has **Single player**, **Host a game** and **Join a game**.
 
 - **Host a game** shows a 4-letter code. Friends pick **Join a game**, type the code, and they're in. Then everyone presses Enter VR (or Play on desktop).
-- Everyone plays the same level, built from the same seed. Other players show up as a coloured floating head with two black eyes, a faint body and their two hands.
+- Every player is on their own journey. Each level is built from the same seed for everyone in the room, so players who are in the same level see the same world and each other. Other players show up as furry monkeys with a collar in their own colour.
 - The host's game runs the monster. It goes after whoever is nearest, and it freezes while **anyone** is looking at it.
-- Getting caught or opening the door moves the whole group on together.
+- Getting caught or going through a door only moves you on. Everyone else stays where they are. The monster in a level hunts whoever is nearest and is run by one of the players in that level (the host first).
+- In the endless street, the monster never teleports. If it falls far behind it moves faster while you aren't looking. Other players and the monster stay put in the world when the street loops.
 - If the host leaves, everyone else carries on alone. If a player leaves, they just disappear.
 
 How it connects: WebRTC peer-to-peer through PeerJS (lib/peerjs.min.js, MIT). The free public PeerJS server (0.peerjs.com) is only used to introduce players to each other. It needs no account and nothing to host, and game data then goes straight between browsers. Some strict networks (some school, work or mobile networks) block direct connections. Fixing that would need a TURN relay server, which this doesn't have.
