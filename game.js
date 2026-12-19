@@ -1496,27 +1496,31 @@ const fade = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12),
 fade.renderOrder = 20;
 camera.add(fade);
 
-// "HE HAS COME" in four languages, splattered in red all over the view (the black room's door).
-// A quad stuck to the camera so it shows in the headset too; three random layouts flicker for the flashing.
-const OMEN = ['HE HAS COME', 'ER IST GEKOMMEN', 'ОН ПРИШЁЛ', 'IL EST VENU'];
-const omenTex = [0, 1, 2].map(() => canvasTexWH(1024, 1024, (g) => {
+// "HE'S COMING" in four languages, spread out in red all over the view (the black room's door).
+// A quad stuck to the camera so it shows in the headset too; three layouts flicker for the flashing.
+// The words sit on a loose grid (rows, staggered, a little jitter) so they don't pile on top of each other.
+const OMEN = ["HE'S COMING", 'ER KOMMT', 'ОН ИДЁТ', 'IL ARRIVE'];
+const omenTex = [0, 1, 2].map((layout) => canvasTexWH(1024, 1024, (g) => {
   g.clearRect(0, 0, 1024, 1024);
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (let i = 0; i < 30; i++) {
-    const size = 30 + Math.random() * 60;
-    g.save();
-    g.translate(60 + Math.random() * 904, 60 + Math.random() * 904);
-    g.rotate((Math.random() - 0.5) * 0.5);
-    g.font = `bold ${size | 0}px Impact, "Arial Black", Arial, sans-serif`;
-    g.fillStyle = Math.random() < 0.8 ? '#e00000' : '#8a0000';
-    g.shadowColor = '#ff0000'; g.shadowBlur = 12;
-    g.fillText(OMEN[i % OMEN.length], 0, 0);
-    g.restore();
+  let n = layout;
+  for (let r = 0; r < 12; r++) {
+    const y = 48 + r * 84;
+    const stagger = r % 2 ? 128 : 0;
+    for (let c = 0; c < 3; c++) {
+      if (Math.random() < 0.18) { n++; continue; }          // leave the odd gap
+      const x = 128 + stagger + c * 300 + (Math.random() - 0.5) * 60;
+      if (x > 990) continue;
+      g.save();
+      g.translate(x, y + (Math.random() - 0.5) * 18);
+      g.rotate((Math.random() - 0.5) * 0.18);
+      g.font = `bold ${(40 + Math.random() * 16) | 0}px Impact, "Arial Black", Arial, sans-serif`;
+      g.fillStyle = Math.random() < 0.8 ? '#e80000' : '#9a0000';
+      g.shadowColor = '#ff0000'; g.shadowBlur = 10;
+      g.fillText(OMEN[n++ % OMEN.length], 0, 0);
+      g.restore();
+    }
   }
-  // the four lines big and centred too, so you can always read them
-  g.font = 'bold 84px Impact, "Arial Black", Arial, sans-serif';
-  g.fillStyle = '#ff1010'; g.shadowColor = '#ff0000'; g.shadowBlur = 24;
-  OMEN.forEach((t, i) => g.fillText(t, 512, 512 + (i - 1.5) * 96));
 }, false));
 const omen = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34),
   new THREE.MeshBasicMaterial({ map: omenTex[0], transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
