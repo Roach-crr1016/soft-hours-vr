@@ -1515,7 +1515,7 @@ let L = null; // current level
 const hands = [0, 1].map((i) => {
   const grip = renderer.xr.getControllerGrip(i);
   rig.add(grip);
-  const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), new THREE.MeshLambertMaterial({ color: 0xfff0f6 }));
+  const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), new THREE.MeshLambertMaterial({ color: 0xe0b98c }));   // monkey hands
   mitt.scale.set(1, 0.7, 1.35);
   grip.add(mitt);
   const h = {
@@ -2441,22 +2441,123 @@ function peerOptions() {
 }
 
 // another player: a pale floating head with two black eyes, a faint body and two hands, in their own colour
+// Other players look like a little monkey (Darren, 2026-12-19): happy on level 1, sadder on every level after.
+// The figure is sized for the push-yourself-along movement: eyes about 0.76 m off the ground (where the game
+// already holds your head), short legs, long arms reaching to wherever that player's real hands are.
+const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3 };
+const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
+  g.clearRect(0, 0, s, s);
+  // tan face: two eye patches joined over a big muzzle
+  g.fillStyle = '#e9c79c';
+  g.beginPath(); g.ellipse(92, 104, 52, 50, 0, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(164, 104, 52, 50, 0, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(128, 172, 82, 62, 0, 0, 7); g.fill();
+  // eyes: big and bright when happy, smaller and droopier as it gets sad
+  const eh = [26, 23, 19, 16][mood];
+  for (const x of [96, 160]) {
+    g.fillStyle = '#1b120c';
+    g.beginPath(); g.ellipse(x, 108, 17, eh, 0, 0, 7); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(x + 6, 108 - eh * 0.45, 5, 0, 7); g.fill();
+    if (mood >= 2) {   // heavy upper eyelids
+      g.fillStyle = '#e9c79c';
+      g.fillRect(x - 20, 108 - eh - 4, 40, eh * (mood === 2 ? 0.55 : 0.8) + 4);
+    }
+  }
+  // eyebrows: raised and round when happy, slanting into a worried shape when sad
+  g.strokeStyle = '#5a3a22'; g.lineWidth = 7; g.lineCap = 'round';
+  for (const [x, dir] of [[96, -1], [160, 1]]) {
+    g.beginPath();
+    if (mood === 0) { g.moveTo(x - 18, 70); g.quadraticCurveTo(x, 56, x + 18, 70); }
+    else { const t = [0, 6, 12, 18][mood]; g.moveTo(x - 18, 68 + (dir < 0 ? t : -t)); g.lineTo(x + 18, 68 + (dir < 0 ? -t : t)); }
+    g.stroke();
+  }
+  // nostrils
+  g.fillStyle = '#7a5236';
+  g.beginPath(); g.ellipse(118, 150, 5, 4, 0, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(138, 150, 5, 4, 0, 0, 7); g.fill();
+  // mouth: a big open grin, then a smile, then flat, then a deep frown
+  g.strokeStyle = '#5a2a1a'; g.lineWidth = 7;
+  if (mood === 0) {
+    g.fillStyle = '#6b1e1e';
+    g.beginPath(); g.moveTo(84, 176); g.quadraticCurveTo(128, 236, 172, 176); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#ff8fa0'; g.beginPath(); g.ellipse(128, 206, 18, 9, 0, 0, 7); g.fill();
+  } else {
+    const c = [0, 20, 0, -26][mood];
+    g.beginPath(); g.moveTo(96, 190 - c * 0.3); g.quadraticCurveTo(128, 190 + c, 160, 190 - c * 0.3); g.stroke();
+  }
+  // tears on the last level
+  if (mood === 3) {
+    g.fillStyle = '#7fc8ff';
+    for (const x of [86, 170]) { g.beginPath(); g.moveTo(x, 122); g.quadraticCurveTo(x - 9, 146, x, 152); g.quadraticCurveTo(x + 9, 146, x, 122); g.fill(); }
+  }
+}, false));
+
 function makeAvatar(i) {
   const col = AV_COLORS[i % AV_COLORS.length];
-  const mat = new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 0.3 });
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 14), mat);
-  const eyeM = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
+  const fur = new THREE.MeshLambertMaterial({ color: 0x7a4a2a });
+  const tan = new THREE.MeshLambertMaterial({ color: 0xe0b98c });
+  // head (faces -z like the player's view)
+  const head = new THREE.Group();
+  head.add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 16), fur));
+  const faceMat = new THREE.MeshLambertMaterial({ map: monkeyFaces[0], transparent: true, alphaTest: 0.3 });
+  const face = new THREE.Mesh(new THREE.SphereGeometry(0.1335, 24, 16, Math.PI * 1.5 - 0.95, 1.9, Math.PI / 2 - 0.85, 1.75), faceMat);
+  head.add(face);
   for (const sx of [-1, 1]) {
-    const e = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), eyeM);
-    e.position.set(sx * 0.047, 0.02, -0.112);
-    head.add(e);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 9), fur);
+    ear.scale.set(0.5, 1, 1); ear.position.set(sx * 0.135, 0.01, 0);
+    const inner = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), tan);
+    inner.scale.set(0.4, 1, 1); inner.position.set(sx * 0.15, 0.01, 0);
+    head.add(ear, inner);
   }
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.2, 0.85, 14, 1, true),
-    new THREE.MeshLambertMaterial({ color: col, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
-  const hands = [0, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 9), mat));
-  const all = [head, body, ...hands];
+  // body: round furry torso with a tan belly, short legs, a collar in this player's colour
+  const body = new THREE.Group();
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 14), fur);
+  torso.scale.set(1, 1.25, 0.85); torso.position.y = -0.33;
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), tan);
+  belly.scale.set(1, 1.3, 0.5); belly.position.set(0, -0.35, -0.1);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 8, 18),
+    new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 0.35 }));
+  collar.rotation.x = Math.PI / 2; collar.position.y = -0.14;
+  body.add(torso, belly, collar);
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.14, 4, 8), fur);
+    leg.position.set(sx * 0.08, -0.62, 0.0);
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), tan);
+    foot.scale.set(1, 0.5, 1.5); foot.position.set(sx * 0.08, -0.74, -0.03);
+    body.add(leg, foot);
+  }
+  const tail = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16, Math.PI * 1.3), fur);
+  tail.position.set(0, -0.42, 0.2); tail.rotation.y = Math.PI / 2;
+  body.add(tail);
+  // long arms, stretched each frame from the shoulders to the hands
+  const hands = [0, 1].map(() => {
+    const hnd = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 9), tan);
+    hnd.scale.set(1, 0.75, 1.2);
+    return hnd;
+  });
+  const arms = [0, 1].map(() => new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 1, 8), fur));
+  const all = [head, body, ...hands, ...arms];
   all.forEach((m) => { m.visible = false; scene.add(m); });
-  return { head, body, hands, remove() { all.forEach((m) => scene.remove(m)); } };
+  let mood = -1;
+  const _sh = new THREE.Vector3(), _mid = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+  return {
+    head, body, hands, arms,
+    setMood(m) { if (m !== mood) { mood = m; faceMat.map = monkeyFaces[clamp(m, 0, 3)]; faceMat.needsUpdate = true; } },
+    // stretch an arm from its shoulder to its hand (side: 0 left, 1 right)
+    reach(side) {
+      const arm = arms[side], hnd = hands[side];
+      arm.visible = hnd.visible;
+      if (!hnd.visible) return;
+      _sh.set(side ? 0.16 : -0.16, -0.22, -0.02).applyEuler(body.rotation).add(body.position);
+      const len = _sh.distanceTo(hnd.position);
+      _mid.copy(_sh).add(hnd.position).multiplyScalar(0.5);
+      arm.position.copy(_mid);
+      arm.scale.set(1, Math.max(0.05, len), 1);
+      arm.quaternion.setFromUnitVectors(_up, _sh.sub(hnd.position).normalize());
+    },
+    remove() { all.forEach((m) => scene.remove(m)); },
+  };
 }
 
 class Remote {
@@ -2475,8 +2576,9 @@ class Remote {
   update(dt) {
     const a = this.av;
     this.here = this.got && this.lv === levelName;
-    for (const m of [a.head, a.body, ...a.hands]) m.visible = this.here;
+    for (const m of [a.head, a.body, ...a.hands, ...a.arms]) m.visible = this.here;
     if (!this.here) return;
+    a.setMood(MOOD_OF[this.lv] || 0);
     camera.getWorldPosition(_head);
     this.head.copy(this.abs).add(wrapOff);
     wrapNear(this.head, _head);
@@ -2484,14 +2586,18 @@ class Remote {
     if (a.head.position.distanceTo(this.head) > 3) a.head.position.copy(this.head); else a.head.position.lerp(this.head, k);
     a.head.quaternion.slerp(this.q, k);
     const e = new THREE.Euler().setFromQuaternion(a.head.quaternion, 'YXZ');
-    a.body.position.set(a.head.position.x, a.head.position.y - 0.58, a.head.position.z);
+    a.body.position.copy(a.head.position);
     a.body.rotation.set(0, e.y, 0);
     this.hAbs.forEach((h, i) => {
       const m = a.hands[i];
-      if (!h) { m.visible = false; return; }
+      if (!h) {   // no tracked hands (desktop player): knuckles resting on the ground by its sides
+        m.position.set(i ? 0.24 : -0.24, -0.7, -0.12).applyEuler(a.body.rotation).add(a.body.position);
+        return;
+      }
       _np.copy(h).add(wrapOff).sub(this.abs).add(this.head);    // keep hands with the head after wrapping
       if (m.position.distanceTo(_np) > 2) m.position.copy(_np); else m.position.lerp(_np, k);
     });
+    a.reach(0); a.reach(1);
   }
   remove() { this.av.remove(); }
 }

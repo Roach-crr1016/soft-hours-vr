@@ -51,6 +51,10 @@ Every setting is in the `T` block at the top of `game.js`. The old eye-tunnel pi
 
 Add `?seed=123` to the URL to replay the same layout, `?level=2` to start in the tunnel or `?level=3` for the black room or `?level=4` for the grassy plain. `?autostart` jumps straight into desktop mode. `?notv` turns the 1930s TV static off.
 
+## How other players look
+
+Other players show up as little brown monkeys, sized for the push-yourself-along movement: eyes about 0.76 m off the ground (the game keeps your head at that height whatever your real height), short legs and long arms that reach to wherever that player's real hands are. A coloured collar tells players apart. The monkey is happy on level 1, then gets sadder on each level: a small smile in the tunnel, a flat worried face in the black room, and a frown with tears on the grassy plain. Your own hands are tan monkey hands.
+
 ## Main menu and multiplayer
 
 When the game opens, a black **flashing-lights warning** screen comes first (seizure, loud-sound and scare warning). Press **I understand** to reach the menu.
