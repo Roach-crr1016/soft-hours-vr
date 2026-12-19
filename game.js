@@ -757,7 +757,7 @@ function buildNeighbourhood() {
     L.sunOffset = [26, 9, -14];   // low, from down the street toward the sunset glow
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
   };
-  L.next = 'pool';
+  L.next = 'plain';
   buildRoot = scene;
   return L;
 }
@@ -1151,169 +1151,97 @@ function buildVoid() {
     sun.intensity = 0; sun.castShadow = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
   };
-  L.next = 'pool';
+  L.next = 'plain';
   buildRoot = scene;
   return L;
 }
 
-// ================================================================ LEVEL 4: the pool maze
-const N = 5, S = 6, HALF = (N * S) / 2;
-const cellCenter = (cx, cz) => new THREE.Vector3(-HALF + (cx + 0.5) * S, 0, -HALF + (cz + 0.5) * S);
+// ================================================================ LEVEL 4: the grassy plain
+// Darren (2026-12-19): level 4 is a grassy plain, and the walls around it are his photo of a green field,
+// cloudy sky and a lone black doorway (assets/plain_wall.jpg). Gameplay kept from the old pool maze (my choice):
+// find the 5 music boxes while the watcher creeps up when unseen, then walk into a real black doorway.
+const HALF = 30;                 // the plain is 60 m x 60 m inside its picture walls
+const PW_H = 10, PW_W = PW_H * 880 / 864;   // wall picture tiles keep the photo's shape
 
-function buildPoolLevel() {
+function buildPlainLevel() {
   const root = new THREE.Group();
   buildRoot = root;
-  const L = { name: 'pool', root, monster: watcher, uniques: [], uniqueBoxes: [], memories: [] };
+  const L = { name: 'plain', root, monster: watcher, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
 
-  addBox(0, -1, 0, N * S + 2, 1, N * S + 2, 'floor');
-  const OH = 5, OT = 0.5;
-  addBox(0, 0, -HALF - OT / 2, N * S + OT * 2, OH, OT, 'wallBlue');
-  addBox(0, 0, HALF + OT / 2, N * S + OT * 2, OH, OT, 'wallBlue');
-  addBox(-HALF - OT / 2, 0, 0, OT, OH, N * S, 'wallBlue');
-  addBox(HALF + OT / 2, 0, 0, OT, OH, N * S, 'wallBlue');
+  // grass: the photo grass tinted to the bright green of Darren's picture
+  const ground = new THREE.Mesh(stripGeo(HALF * 2 + 4, HALF * 2 + 4, 2.5), photoMat('grass', { color: 0x9ccc5a }));
+  ground.receiveShadow = true;
+  root.add(ground);
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - 2, -1, -HALF - 2), new THREE.Vector3(HALF + 2, 0, HALF + 2)));
 
-  // maze (recursive backtracker) with extra loops so it never feels like a dead end chase
-  const open = new Set();
-  const key = (a, b) => (a < b ? a + ':' + b : b + ':' + a);
-  const id = (cx, cz) => cz * N + cx;
-  const seen = new Set([0]);
-  const stack = [[0, 0]];
-  while (stack.length) {
-    const [cx, cz] = stack[stack.length - 1];
-    const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-      .map(([dx, dz]) => [cx + dx, cz + dz])
-      .filter(([x, z]) => x >= 0 && z >= 0 && x < N && z < N && !seen.has(id(x, z)));
-    if (!nb.length) { stack.pop(); continue; }
-    const [nx, nz] = pick(nb);
-    open.add(key(id(cx, cz), id(nx, nz)));
-    seen.add(id(nx, nz));
-    stack.push([nx, nz]);
+  // the four walls: unlit, his photo repeated (mirrored so the edges meet without seams)
+  const wallTex = photo('plain_wall.jpg');
+  wallTex.wrapS = THREE.MirroredRepeatWrapping; wallTex.wrapT = THREE.ClampToEdgeWrapping;
+  wallTex.repeat.set((HALF * 2) / PW_W, 1);
+  const wallMat = new THREE.MeshBasicMaterial({ map: wallTex, fog: false });
+  for (let k = 0; k < 4; k++) {
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, PW_H), wallMat);
+    const ang = k * Math.PI / 2;
+    w.position.set(Math.sin(ang) * -HALF, PW_H / 2 - 0.02, Math.cos(ang) * -HALF);
+    w.rotation.y = ang;
+    root.add(w);
   }
-  for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
-    if (cx < N - 1 && rand() < 0.3) open.add(key(id(cx, cz), id(cx + 1, cz)));
-    if (cz < N - 1 && rand() < 0.3) open.add(key(id(cx, cz), id(cx, cz + 1)));
-  }
+  const T2 = 0.5;
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, 0, -HALF - T2), new THREE.Vector3(HALF + T2, PW_H, -HALF)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, 0, HALF), new THREE.Vector3(HALF + T2, PW_H, HALF + T2)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, 0, -HALF), new THREE.Vector3(-HALF, PW_H, HALF)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(HALF, 0, -HALF), new THREE.Vector3(HALF + T2, PW_H, HALF)));
 
-  const WH = 3.4, WT = 0.4, GAP = 2.0, LINTEL = 2.5;
-  function wallSeg(isOpen, cxw, czw, alongX) {
-    const Lw = S - WT;
-    const mk = (off, len, y0, h) => alongX
-      ? addBox(cxw + off, y0, czw, len, h, WT, 'wall')
-      : addBox(cxw, y0, czw + off, WT, h, len, 'wall');
-    if (!isOpen) { mk(0, Lw, 0, WH); return; }
-    const side = (Lw - GAP) / 2;
-    mk(-(GAP / 2 + side / 2), side, 0, WH);
-    mk(GAP / 2 + side / 2, side, 0, WH);
-    mk(0, GAP, LINTEL, WH - LINTEL);
-  }
-  for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
-    const c = cellCenter(cx, cz);
-    if (cx < N - 1) wallSeg(open.has(key(id(cx, cz), id(cx + 1, cz))), c.x + S / 2, c.z, false);
-    if (cz < N - 1) wallSeg(open.has(key(id(cx, cz), id(cx, cz + 1))), c.x, c.z + S / 2, true);
-  }
-  for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) addBox(-HALF + i * S, 0, -HALF + j * S, 0.6, WH + 0.3, 0.6, 'wallBlue');
-
-  const cells = [];
-  for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
-    if ((cx === 0 && cz === 0) || (cx === N - 1 && cz === N - 1)) continue;
-    cells.push([cx, cz]);
-  }
-  cells.sort(() => rand() - 0.5);
-  cells.slice(0, T.memories).forEach(([cx, cz], i) => L.memories.push(buildMemorySite(cellCenter(cx, cz), i)));
-  cells.slice(T.memories).forEach(([cx, cz], i) => {
-    const c = cellCenter(cx, cz);
-    const r = i % 4;
-    if (r === 0 || r === 1) buildPool(c);
-    else if (r === 2) doorFrame(c, pick([0xbfe6ff, 0xffd1e8, 0xd9ffe9]), pick([0, Math.PI / 2]));
-    else for (let s = 0; s < 4; s++) addBox(c.x - 1.2 + s * 0.8, 0, c.z, 0.8, 0.4 + s * 0.4, 2, s % 2 ? 'mint' : 'lilac');
-  });
-  buildPool(cellCenter(0, 0).add(new THREE.Vector3(1.2, 0, 1.2)), 1.6);
-
-  const door = doorFrame(cellCenter(N - 1, N - 1).add(new THREE.Vector3(0, 0, 1.6)), 0xd8d0e0, Math.PI);
+  // the exit: a lone black doorway standing in the grass, like the one in the picture
+  const dz = -HALF + 7;
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.4, 0.25), new THREE.MeshBasicMaterial({ color: 0x050506 }));
+  slab.position.set(0, 1.2, dz);
+  root.add(slab);
+  colliders.push(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, 1.2, dz - 0.05), new THREE.Vector3(1.3, 2.4, 0.15)));
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,255,255,1)'), depthWrite: false, transparent: true, opacity: 0 }));
-  glow.scale.set(3, 3.6, 1);
-  glow.position.set(0, 1.2, -0.2);
-  door.group.add(glow);
-  door.group.updateMatrixWorld(true);
-  L.exitPoint = door.group.localToWorld(new THREE.Vector3(0, 1.1, 0));
+  glow.scale.set(3.2, 3.8, 1);
+  glow.position.set(0, 1.2, dz + 0.2);
+  root.add(glow);
+  L.exitPoint = new THREE.Vector3(0, 1.1, dz + 0.4);
   L.exitGlow = glow.material;
-  L.exitMaxOpacity = 0.75;
-  L.exitPanel = door.panel;
+  L.exitMaxOpacity = 0.55;
+
+  // five music boxes floating over the grass, spread out and away from the start
+  L.start = new THREE.Vector3(0, 0, HALF - 4);
+  L.startYaw = 0;            // facing the black doorway
+  const spots = [];
+  for (let tries = 0; spots.length < T.memories && tries < 500; tries++) {
+    const v = new THREE.Vector3((rand() * 2 - 1) * (HALF - 5), 0.7, (rand() * 2 - 1) * (HALF - 5));
+    if (v.distanceTo(L.start) < 12 || Math.hypot(v.x, v.z - dz) < 5) continue;
+    if (spots.some((o) => o.distanceTo(v) < 12)) continue;
+    spots.push(v);
+  }
+  spots.forEach((v) => L.memories.push(makeMemory(v)));
   buildClouds(root);
 
-  L.start = cellCenter(0, 0);
-  L.startYaw = Math.atan2(-1, -1);
   L.intro = ['find the 5 music boxes. listen for them.', 'it only moves when you are not looking.'];
-  L.exitText = ['the door is open.', 'it is faster now.'];
+  L.exitText = ['the black door is open.', 'it is faster now.'];
   L.wrap = () => {};
   L.placeMonsterFar = (minDist) => {
     camera.getWorldPosition(_head);
-    for (let tries = 0; tries < 50; tries++) {
-      const c = cellCenter(Math.floor(rand() * N), Math.floor(rand() * N));
-      c.x += (rand() - 0.5) * 3; c.z += (rand() - 0.5) * 3;
-      if (Math.hypot(c.x - _head.x, c.z - _head.z) > minDist) { L.monster.group.position.set(c.x, 0, c.z); return; }
+    for (let tries = 0; tries < 80; tries++) {
+      const x = (rand() * 2 - 1) * (HALF - 3), z = (rand() * 2 - 1) * (HALF - 3);
+      if (Math.hypot(x - _head.x, z - _head.z) > minDist) { L.monster.group.position.set(x, 0, z); return; }
     }
-    L.monster.group.position.set(HALF - 3, 0, HALF - 3);
+    L.monster.group.position.set(HALF - 3, 0, -HALF + 3);
   };
   L.clampMonster = (p) => { p.x = clamp(p.x, -HALF + 1, HALF - 1); p.z = clamp(p.z, -HALF + 1, HALF - 1); return p; };
   L.env = () => {
-    scene.background = TEX.pinkSky;
-    scene.fog = new THREE.Fog(0xf6dcea, 7, 36);
-    hemi.color.set(0xfff6fc); hemi.groundColor.set(0xe6c8f0);
-    L.hemiBase = 2.1;
-    sun.color.set(0xffeef6); sun.intensity = 0.9; sun.castShadow = false;
+    scene.background = new THREE.Color(0x86b6c2);   // the photo's soft blue sky
+    scene.fog = new THREE.Fog(0xb9d3d6, 30, 110);
+    hemi.color.set(0xeaf6ff); hemi.groundColor.set(0x6d8a3c);
+    L.hemiBase = 1.6;
+    sun.color.set(0xfff6e0); sun.intensity = 1.6; sun.castShadow = false;
     renderer.toneMapping = THREE.NoToneMapping;
   };
   L.next = 'end';
   buildRoot = scene;
   return L;
-}
-
-function buildMemorySite(c, i) {
-  const topH = [1.2, 1.8, 2.4][i % 3];
-  const dir = pick([[1, 0], [-1, 0], [0, 1], [0, -1]]);
-  addBox(c.x, 0, c.z, 1.6, topH, 1.6, 'lilac');
-  const steps = Math.round(topH / 0.6) - 1;
-  for (let s = 1; s <= steps; s++) {
-    const h = topH - s * 0.6;
-    addBox(c.x + dir[0] * (0.8 + s * 0.6 - 0.3), 0, c.z + dir[1] * (0.8 + s * 0.6 - 0.3),
-      dir[0] ? 0.6 : 1.2, h, dir[1] ? 0.6 : 1.2, 'mint');
-  }
-  return makeMemory(new THREE.Vector3(c.x, topH + 0.55, c.z));
-}
-
-function buildPool(c, size = 3) {
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
-    new THREE.MeshLambertMaterial({ map: TEX.water.clone(), transparent: true, opacity: 0.7 }));
-  water.rotation.x = -Math.PI / 2;
-  water.position.set(c.x, 0.012, c.z);
-  water.material.map.repeat.set(size / 2, size / 2);
-  water.userData.water = true;
-  buildRoot.add(water);
-  const t = 0.18, h = 0.15;
-  addBox(c.x, 0, c.z - size / 2 - t / 2, size + 2 * t, h, t, 'wall');
-  addBox(c.x, 0, c.z + size / 2 + t / 2, size + 2 * t, h, t, 'wall');
-  addBox(c.x - size / 2 - t / 2, 0, c.z, t, h, size, 'wall');
-  addBox(c.x + size / 2 + t / 2, 0, c.z, t, h, size, 'wall');
-}
-
-function doorFrame(c, color, rotY) {
-  const g = new THREE.Group();
-  const fm = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const pm = new THREE.MeshLambertMaterial({ color });
-  const Lp = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.3, 0.2), fm); Lp.position.set(-0.6, 1.15, 0);
-  const R = Lp.clone(); R.position.x = 0.6;
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.15, 0.2), fm); top.position.y = 2.3;
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.2, 0.08), pm); panel.position.y = 1.1;
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), new THREE.MeshLambertMaterial({ color: 0xffe08a }));
-  knob.position.set(0.38, 1.0, 0.06);
-  g.add(Lp, R, top, panel, knob);
-  g.position.set(c.x, 0, c.z);
-  g.rotation.y = rotY;
-  buildRoot.add(g);
-  g.updateMatrixWorld(true);
-  colliders.push(new THREE.Box3().setFromObject(g));
-  return { group: g, panel };
 }
 
 // ================================================================ monsters
@@ -1583,7 +1511,7 @@ const tvLayers = [tvTint, tvSnow].map((m, i) => {
 });
 const tvOn = !new URLSearchParams(location.search).has('notv');
 tvLayers.forEach((q) => { q.visible = tvOn; });
-// Darren (2026-12-19): the neighbourhood and the tunnel keep their colour (static only); the pool maze stays old sepia
+// Darren (2026-12-19): the neighbourhood and the tunnel keep their colour (static only); level 4 (the plain) is in colour too (my choice; the old pool maze was sepia)
 function applyTvLook() {
   const colour = !!(L && L.tvColour);
   tvTint.uniforms.sepia.value = tvSnow.uniforms.sepia.value = colour ? 0 : 1;
@@ -2062,7 +1990,7 @@ function loadLevel(name, withSeed) {
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
   if (net) net.sent = false;
-  L = name === 'pool' ? buildPoolLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  L = name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   L.env();
   flashlight.visible = !!L.flashlight;
@@ -2512,7 +2440,7 @@ class Net {
 
 // ---------------------------------------------------------------- startup
 const params = new URLSearchParams(location.search);
-loadLevel({ 2: 'tunnel', 3: 'void', 4: 'pool' }[params.get('level')] || 'neighbourhood');
+loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain' }[params.get('level')] || 'neighbourhood');
 rig.position.set(L.start.x, 0, L.start.z);
 rig.rotation.y = L.startYaw;
 renderer.setAnimationLoop(loop);
