@@ -2105,6 +2105,7 @@ function stepTurn() {
 
 // ---------------------------------------------------------------- audio (all synthesised, no files)
 const sfx = (() => {
+  let screamBuf = null, screamBus = null;
   let ctx = null, master, wet, musicPanner, stepPanner, noiseBuf, staticGain, droneGain, hissGain = null, hissPanner, whisperVoices = null;
   let nextNote = 0, noteIdx = 0;
   // an original little lullaby in semitones from A5; null = rest
@@ -2130,6 +2131,15 @@ const sfx = (() => {
     const fb = ctx.createGain(); fb.gain.value = 0.45;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
     wet.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(master);
+
+    // Darren's scream (2026-12-19): the first second of his scream recording with reverb baked in
+    // (assets/scream.mp3), played VERY loud: its own bus skips the master volume, is driven hot into a
+    // fast compressor/limiter and goes straight to the speakers.
+    screamBus = ctx.createGain(); screamBus.gain.value = 2.2;
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12;
+    screamBus.connect(lim); lim.connect(ctx.destination);
+    fetch('assets/scream.mp3').then((r) => r.arrayBuffer()).then((ab) => ctx.decodeAudioData(ab)).then((buf) => { screamBuf = buf; }).catch(() => {});
 
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
@@ -2329,8 +2339,21 @@ const sfx = (() => {
       [0, 4, 7, 12, 16].forEach((n, i) => note(1046 * Math.pow(2, n / 12), ctx.currentTime + i * 0.09, 0.2, wet));
       [0, 4, 7, 12, 16].forEach((n, i) => note(1046 * Math.pow(2, n / 12), ctx.currentTime + i * 0.09, 0.15, master));
     },
+    // play Darren's scream; near (or no pos) it is full blast, far away it still carries a long way
+    screamClip(pos) {
+      if (!ctx || !screamBuf) return false;
+      const src = ctx.createBufferSource(); src.buffer = screamBuf;
+      src.playbackRate.value = 0.96 + Math.random() * 0.08;
+      if (pos) {
+        const pan = panner(); pan.refDistance = 12; pan.rolloffFactor = 0.6; pan.maxDistance = 200;
+        setPos(pan, pos); src.connect(pan); pan.connect(screamBus);
+      } else src.connect(screamBus);
+      src.start();
+      return true;
+    },
     scream() {
       if (!ctx) return;
+      if (this.screamClip()) return;
       const t = ctx.currentTime, g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + 0.05);
       g.gain.setValueAtTime(0.32, t + 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
@@ -2346,6 +2369,7 @@ const sfx = (() => {
     // trembling high note, roughened, distorted and pushed through scream-like vowel formants, then crack and die.
     bloodScream(pos) {
       if (!ctx) return;
+      if (this.screamClip(pos)) return;
       const t = ctx.currentTime, D = 2.9;
       const out = ctx.createGain();
       out.gain.setValueAtTime(0.0001, t);
