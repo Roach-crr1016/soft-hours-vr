@@ -1147,7 +1147,7 @@ const watcher = (() => {
   return { group: g, headY: 2.6, scareY: 2.8, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99 };
 })();
 
-// Level 1: armless black figure made of TV static, with two pale staring eyes
+// TV-static skin (used to be level 1's monster)
 const staticMat = new THREE.ShaderMaterial({
   uniforms: { time: { value: 0 } },
   vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -1163,28 +1163,61 @@ const staticMat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(vec3(v), 1.0);
     }`,
 });
+// Level 1's monster (Darren's picture, 2026-12-19): one huge red-rimmed black eye on white feathered wings.
+// It flies at head height, beating its wings, with sparkles drifting round it.
 const stalker = (() => {
   const g = new THREE.Group();
-  const add = (geo, x, y, z) => { const m = new THREE.Mesh(geo, staticMat); m.position.set(x, y, z); g.add(m); return m; };
-  // blocky, like it was built out of boxes (Darren, 2026-12-19): square legs, slab torso, cube head
-  const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-  add(B(0.13, 1.0, 0.13), -0.11, 0.5, 0);                 // legs
-  add(B(0.13, 1.0, 0.13), 0.11, 0.5, 0);
-  add(B(0.38, 0.16, 0.22), 0, 1.06, 0);                    // hips
-  add(B(0.42, 0.78, 0.26), 0, 1.5, 0);                     // armless torso
-  add(B(0.5, 0.12, 0.28), 0, 1.92, 0);                     // square shoulders with nothing hanging off them
-  add(B(0.11, 0.2, 0.11), 0, 2.06, 0);                     // neck
-  add(B(0.38, 0.42, 0.36), 0, 2.37, 0);                    // cube head
-  const eyeMat = new THREE.MeshBasicMaterial({ map: eyeTex(), transparent: true, alphaTest: 0.05, fog: false });
-  for (const x of [-0.085, 0.085]) {
-    const e = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.15), eyeMat);
-    e.position.set(x, 2.41, 0.183);                        // flat on the front of the cube
-    e.renderOrder = 2;
-    g.add(e);
+  const body = new THREE.Group();                 // bobs up and down inside g (g is what the game moves and turns)
+  body.position.y = 2.0;
+  g.add(body);
+  const S = 2.2 / 1373;                           // metres per pixel of the source picture: about 2.2 m wingspan
+  const img = (file) => { const t = photo(file); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
+  const flat = (file, wpx, hpx) => new THREE.Mesh(new THREE.PlaneGeometry(wpx * S, hpx * S),
+    new THREE.MeshBasicMaterial({ map: img(file), transparent: true, alphaTest: 0.04, side: THREE.DoubleSide, depthWrite: false }));
+  const eye = flat('angel_eye.png', 637, 314);
+  eye.position.z = 0.03;
+  eye.renderOrder = 3;
+  body.add(eye);
+  // each wing hangs from a hinge at the middle of the eye, so it can beat and sweep back
+  const wings = [['angel_wing_l.png', 697, -1], ['angel_wing_r.png', 676, 1]].map(([file, wpx, side]) => {
+    const hinge = new THREE.Group();
+    hinge.rotation.order = 'YZX';
+    const w = flat(file, wpx, 737);
+    w.position.set(side * wpx * S / 2, -(737 / 2 - 249) * S, 0);   // line the wing picture up with the eye
+    w.renderOrder = 2;
+    hinge.add(w);
+    body.add(hinge);
+    return { hinge, side };
+  });
+  // a little cloud of sparkles, like in the picture
+  const dot = canvasTexWH(64, 64, (c) => {
+    const gr = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = gr; c.fillRect(0, 0, 64, 64);
+  }, false);
+  const N = 60, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const r = 0.5 + Math.random() * 1.2, a = Math.random() * Math.PI * 2;
+    pos.set([Math.cos(a) * r, (Math.random() - 0.5) * 1.6, Math.sin(a) * r * 0.6], i * 3);
   }
+  const pg = new THREE.BufferGeometry();
+  pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const sparkles = new THREE.Points(pg, new THREE.PointsMaterial({ map: dot, size: 0.07, transparent: true, depthWrite: false, color: 0xffffff }));
+  body.add(sparkles);
   g.visible = false;
   scene.add(g);
-  return { group: g, headY: 2.3, scareY: 2.25, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99 };
+  return {
+    group: g, headY: 2.0, scareY: 2.0, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99,
+    anim(t) {
+      body.position.y = 2.0 + Math.sin(t * 1.7) * 0.12;
+      const beat = Math.sin(t * 5.5);
+      for (const { hinge, side } of wings) {
+        hinge.rotation.y = side * (0.12 + beat * 0.28);          // sweep the tips back and forth
+        hinge.rotation.z = side * beat * 0.35;                    // and beat them up and down
+      }
+      sparkles.rotation.y = t * 0.25;
+    },
+  };
 })();
 
 let L = null; // current level
@@ -1878,6 +1911,7 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 1 / 30);
   time += dt;
   staticMat.uniforms.time.value = time;
+  stalker.anim(time);
   tvTint.uniforms.time.value = tvSnow.uniforms.time.value = time;
 
   if (state === 'playing') {
