@@ -1119,6 +1119,17 @@ function buildVoid() {
   };
   L.screamed = () => screamed;
 
+  // going through the door: the screen goes black and HE HAS COME flashes in red in four languages for 3 seconds
+  L.exitFadeAt = -0.8;              // black almost at once
+  L.exitHold = 3.2;
+  L.stepExit = (t) => {
+    fade.material.color.set(0x000000);
+    const k = Math.floor(t * 9);    // flicker about 9 times a second
+    omen.visible = t > 0.1 && t < 3.1 && (k % 4 !== 3);
+    omen.material.map = omenTex[k % 3];
+    omen.material.opacity = 0.75 + Math.random() * 0.25;
+    if (omen.visible && k % 3 === 0) for (const h of hands) haptic(h, 0.5, 60);
+  };
   L.exitPoint = new THREE.Vector3(lx, 1.1, dz0 + 0.1);
   L.exitAlways = true;
   L.exitGlow = new THREE.MeshBasicMaterial();
@@ -1484,6 +1495,35 @@ const fade = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12),
   new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, fog: false }));
 fade.renderOrder = 20;
 camera.add(fade);
+
+// "HE HAS COME" in four languages, splattered in red all over the view (the black room's door).
+// A quad stuck to the camera so it shows in the headset too; three random layouts flicker for the flashing.
+const OMEN = ['HE HAS COME', 'ER IST GEKOMMEN', 'ОН ПРИШЁЛ', 'IL EST VENU'];
+const omenTex = [0, 1, 2].map(() => canvasTexWH(1024, 1024, (g) => {
+  g.clearRect(0, 0, 1024, 1024);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < 30; i++) {
+    const size = 30 + Math.random() * 60;
+    g.save();
+    g.translate(60 + Math.random() * 904, 60 + Math.random() * 904);
+    g.rotate((Math.random() - 0.5) * 0.5);
+    g.font = `bold ${size | 0}px Impact, "Arial Black", Arial, sans-serif`;
+    g.fillStyle = Math.random() < 0.8 ? '#e00000' : '#8a0000';
+    g.shadowColor = '#ff0000'; g.shadowBlur = 12;
+    g.fillText(OMEN[i % OMEN.length], 0, 0);
+    g.restore();
+  }
+  // the four lines big and centred too, so you can always read them
+  g.font = 'bold 84px Impact, "Arial Black", Arial, sans-serif';
+  g.fillStyle = '#ff1010'; g.shadowColor = '#ff0000'; g.shadowBlur = 24;
+  OMEN.forEach((t, i) => g.fillText(t, 512, 512 + (i - 1.5) * 96));
+}, false));
+const omen = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34),
+  new THREE.MeshBasicMaterial({ map: omenTex[0], transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+omen.position.z = -0.11;          // just behind the TV static layers, so the static plays over the words
+omen.renderOrder = 25;
+omen.visible = false;
+camera.add(omen);
 
 // ---------------------------------------------------------------- 1930s television
 // Two quads stuck just in front of the eyes, so it works in the headset as well as on desktop:
@@ -2022,6 +2062,7 @@ function loadLevel(name, withSeed) {
   scene.add(L.root);
   L.env();
   flashlight.visible = !!L.flashlight;
+  omen.visible = false;
   applyTvLook();
   if (L.monster) L.monster.group.visible = true;
   levelName = name;
@@ -2150,10 +2191,10 @@ function doCaught() {
 function doFinish() {
   if (state !== 'playing') return;
   state = 'exiting'; stateTimer = 0;
-  sfx.win();
+  if (L.name === 'void') sfx.heartbeat(1); else sfx.win();
   if (L.next === 'end') say(['you woke up.', '...didn\'t you?'], 8);
   else if (L.name === 'tunnel') say([], 1);
-  else if (L.name === 'void') say(['you step into the sky.'], 4);
+  else if (L.name === 'void') say([], 1);
   else say(['the door opens onto somewhere else.'], 4);
 }
 
