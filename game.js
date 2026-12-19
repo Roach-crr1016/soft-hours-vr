@@ -1499,7 +1499,7 @@ camera.add(fade);
 // "HE'S COMING" in four languages, spread out in red all over the view (the black room's door).
 // A quad stuck to the camera so it shows in the headset too; three layouts flicker for the flashing.
 // The words sit on a loose grid (rows, staggered, a little jitter) so they don't pile on top of each other.
-const OMEN = ["HE'S COMING", 'ER KOMMT', 'ОН ИДЁТ', 'IL ARRIVE'];
+const OMEN = ["he's coming", 'er kommt', 'он идёт', 'il arrive'];   // all lower case (Darren)
 const omenTex = [0, 1, 2].map((layout) => canvasTexWH(1024, 1024, (g) => {
   g.clearRect(0, 0, 1024, 1024);
   g.textAlign = 'center'; g.textBaseline = 'middle';
