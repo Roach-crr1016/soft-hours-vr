@@ -50,6 +50,20 @@ Every setting is in the `T` block at the top of `game.js`. The old eye-tunnel pi
 
 Add `?seed=123` to the URL to replay the same layout, `?level=2` to start in the tunnel or `?level=3` for the pool maze. `?autostart` jumps straight into desktop mode. `?notv` turns the 1930s TV static off.
 
+## Main menu and multiplayer
+
+The menu has **Single player**, **Host a game** and **Join a game**.
+
+- **Host a game** shows a 4-letter code. Friends pick **Join a game**, type the code, and they're in. Then everyone presses Enter VR (or Play on desktop).
+- Everyone plays the same level, built from the same seed. Other players show up as a coloured floating head with two black eyes, a faint body and their two hands.
+- The host's game runs the monster. It goes after whoever is nearest, and it freezes while **anyone** is looking at it.
+- Getting caught or opening the door moves the whole group on together.
+- If the host leaves, everyone else carries on alone. If a player leaves, they just disappear.
+
+How it connects: WebRTC peer-to-peer through PeerJS (lib/peerjs.min.js, MIT). The free public PeerJS server (0.peerjs.com) is only used to introduce players to each other. It needs no account and nothing to host, and game data then goes straight between browsers. Some strict networks (some school, work or mobile networks) block direct connections. Fixing that would need a TURN relay server, which this doesn't have.
+
+For local testing you can run your own PeerJS server and add `?peerhost=127.0.0.1&peerport=9000` to the URL.
+
 ## What was tested and what wasn't
 
 These were tested in headless Chrome:
