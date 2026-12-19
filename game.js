@@ -1249,6 +1249,39 @@ function buildPlainLevel() {
   colliders.push(new THREE.Box3(new THREE.Vector3(HALF, -2, -HALF), new THREE.Vector3(HALF + T2, PW_H, HALF)));
   colliders.push(new THREE.Box3(new THREE.Vector3(-HALF, PW_H, -HALF), new THREE.Vector3(HALF, PW_H + 1, HALF)));
 
+  // Darren's PNGs scattered about (2026-12-19): a few white houses with red roofs and a few street lamps, cut out
+  // of his pictures and stood up as flat cut-outs that turn to face you (like the monster). Each has a solid box
+  // inside it so you can bump into it and push off it.
+  const props = [];
+  const propTex = (f) => { const t = photo(f); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
+  const houseTex = propTex('plain_house.png'), lampTex = propTex('plain_lamp.png');
+  const spots2 = [];
+  const freeSpot = (minR) => {
+    for (let tries = 0; tries < 200; tries++) {
+      const x = (rand() * 2 - 1) * (HALF - 10), z = (rand() * 2 - 1) * (HALF - 10);
+      if (Math.hypot(x, z) < 18 || Math.hypot(x, z - (HALF - 4)) < 14) continue;      // keep the door and the start clear
+      if (spots2.some((o) => Math.hypot(o.x - x, o.z - z) < minR)) continue;
+      spots2.push({ x, z }); return { x, z };
+    }
+    return null;
+  };
+  const addProp = (tex, w, h, x, z, box) => {
+    const y = plainHeight(x, z) - 0.15;
+    const geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2, 0);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+    m.position.set(x, y, z);
+    root.add(m);
+    props.push(m);
+    colliders.push(new THREE.Box3(new THREE.Vector3(x - box[0] / 2, y - 1, z - box[0] / 2), new THREE.Vector3(x + box[0] / 2, y + box[1], z + box[0] / 2)));
+  };
+  for (let i = 0; i < 4; i++) { const p = freeSpot(40); if (p) addProp(houseTex, 9, 9 * 414 / 426, p.x, p.z, [5.5, 6.5]); }
+  for (let i = 0; i < 7; i++) { const p = freeSpot(22); if (p) addProp(lampTex, 6.5 * 240 / 800, 6.5, p.x, p.z, [0.3, 6.2]); }
+  const _pc = new THREE.Vector3();
+  const faceProps = () => {
+    camera.getWorldPosition(_pc);
+    for (const m of props) m.rotation.y = Math.atan2(_pc.x - m.position.x, _pc.z - m.position.z);
+  };
+
   // the exit: a black doorway that rises out of the ground in the middle of the map at 3:00 (Darren)
   const dy = plainHeight(0, 0);
   const slab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.6, 0.25), new THREE.MeshBasicMaterial({ color: 0x050506 }));
@@ -1297,6 +1330,7 @@ function buildPlainLevel() {
     watcher.setShade(shade);
     watcher.redEyes.visible = st >= 2;
     watcher.billboard();
+    faceProps();
     // 3:00: the door rises out of the grass with a rumble
     if (st === 4 && !rose) {
       if (!rising) { rising = true; slab.visible = true; sfx.heartbeat(1); for (const h of hands) haptic(h, 0.7, 600); say(['the door has come.'], 3, '#c0142a'); }
