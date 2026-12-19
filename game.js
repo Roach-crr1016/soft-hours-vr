@@ -1264,7 +1264,8 @@ function buildPlainLevel() {
   L.stage = () => stageOf(levelTime);
   L.canCatch = () => L.stage() >= 2;
   L.friendly = () => L.stage() < 2;
-  const SHADE = [1, 0.82, 0.5, 0.02, 0];   // how bright it looks (0 = pure black)
+  // colour (Darren): pink for the first 30 s, then darker and darker until it is black at 2:15
+  const shadeAt = (t) => (t < STAGE_AT[0] ? 1 : clamp(1 - (t - STAGE_AT[0]) / (STAGE_AT[2] - STAGE_AT[0]), 0, 1));
   let shade = 1, wanderTo = null, screamIn = 2, rose = false, rising = false;
   L.whisper = () => {
     const st = L.stage();
@@ -1274,9 +1275,10 @@ function buildPlainLevel() {
   L.update = (dt) => {
     const st = L.stage(), lt = levelTime;
     // colour: eases toward the stage's darkness; red eyes from 1:30
-    shade += (SHADE[st] - shade) * Math.min(1, dt * 2.5);
+    shade += (shadeAt(lt) - shade) * Math.min(1, dt * 4);
     watcher.setShade(shade);
     watcher.redEyes.visible = st >= 2;
+    watcher.billboard();
     // 3:00: the door rises out of the grass with a rumble
     if (st === 4 && !rose) {
       if (!rising) { rising = true; slab.visible = true; sfx.heartbeat(1); for (const h of hands) haptic(h, 0.7, 600); say(['the door has come.'], 3, '#c0142a'); }
@@ -1400,37 +1402,64 @@ const redWash = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.3),
   new THREE.MeshBasicMaterial({ color: 0xc4000c, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
 redWash.position.z = -0.105; redWash.renderOrder = 24; redWash.visible = false;
 let skyDrop = false;   // set when level 4 catches you: the next level starts with you falling out of the sky
-// Level 2: tall pale smiling figure
+// Level 4's monster (Darren, 2026-12-19): a flat cut-out of the tall thin figure in his picture (fuzzy round
+// hair, one staring eye, long arms and legs), assets/plain_monster.png. The cut-out is white so it can be tinted:
+// pink at first, darker and darker until it is black. Two offset red/green ghost copies give the picture's
+// colour-split look. It always turns to face whoever is looking at it.
 const watcher = (() => {
   const g = new THREE.Group();
-  const skin = new THREE.MeshBasicMaterial({ color: 0xfbf1f4 });
-  const cloth = new THREE.MeshLambertMaterial({ color: 0xf3c9dc });
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 1.3, 10), cloth); torso.position.y = 1.75;
-  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 1.15, 6), skin); legL.position.set(-0.1, 0.57, 0);
-  const legR = legL.clone(); legR.position.x = 0.1;
-  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.03, 1.6, 6), skin); armL.position.set(-0.3, 1.5, 0); armL.rotation.z = 0.08;
-  const armR = armL.clone(); armR.position.x = 0.3; armR.rotation.z = -0.08;
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.35, 6), skin); neck.position.y = 2.55;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), new THREE.MeshBasicMaterial({ map: faceTex() }));
-  head.position.y = 2.9;
-  head.rotation.y = -Math.PI / 2;
-  g.add(torso, legL, legR, armL, armR, neck, head);
-  // red eyes (tunnel_eye.png) that cover its painted ones from its third stage on level 4
-  const redEyes = new THREE.Group();
-  const eyeMat = new THREE.MeshBasicMaterial({ map: EYE_TEX, transparent: true, alphaTest: 0.05, fog: false });
-  for (const x of [-0.085, 0.085]) {
-    const e = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.13), eyeMat);
-    e.position.set(x, 2.93, 0.275);
-    e.rotation.y = x * 2.2;
-    redEyes.add(e);
-  }
+  const H = 3.0, W = H * 150 / 460;
+  const tex = photo('plain_monster.png'); tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const card = new THREE.Group();            // turns to face the camera
+  g.add(card);
+  const geo = new THREE.PlaneGeometry(W, H); geo.translate(0, H / 2, 0);
+  const bodyMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.04, side: THREE.DoubleSide });
+  const body = new THREE.Mesh(geo, bodyMat);
+  const ghost = (col, dx) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, color: col, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(dx, 0, -0.01);
+    return m;
+  };
+  const gR = ghost(0xff2a3a, -0.035), gG = ghost(0x2aff8a, 0.035);
+  card.add(gR, gG, body);
+  // its one eye, where the eye is in the picture (centre 74.5 px across, 64.5 px down)
+  const EYE = { x: (74.5 / 150 - 0.5) * W, y: H * (1 - 64.5 / 460) };
+  const eyeCanvas = canvasTex(256, (c, s) => {
+    c.clearRect(0, 0, s, s);
+    c.save(); c.translate(s / 2, s / 2);
+    c.beginPath(); c.moveTo(-118, 0); c.quadraticCurveTo(0, -84, 118, 0); c.quadraticCurveTo(0, 84, -118, 0); c.closePath();
+    c.fillStyle = '#efe9ee'; c.fill();
+    c.lineWidth = 8; c.strokeStyle = '#2a0b12'; c.stroke();
+    c.clip();
+    const r = c.createRadialGradient(0, 0, 8, 0, 0, 52); r.addColorStop(0, '#000'); r.addColorStop(0.7, '#160d12'); r.addColorStop(1, '#3a2a30');
+    c.fillStyle = r; c.beginPath(); c.arc(0, 0, 50, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.85)'; c.beginPath(); c.arc(14, -16, 9, 0, 7); c.fill();
+    c.restore();
+  }, false);
+  const eyeGeo = new THREE.PlaneGeometry(0.2, 0.2);
+  const eye = new THREE.Mesh(eyeGeo, new THREE.MeshBasicMaterial({ map: eyeCanvas, transparent: true, alphaTest: 0.05, fog: false, side: THREE.DoubleSide }));
+  eye.position.set(EYE.x, EYE.y, 0.012);
+  const redEyes = new THREE.Mesh(new THREE.PlaneGeometry(0.27, 0.18),
+    new THREE.MeshBasicMaterial({ map: EYE_TEX, transparent: true, alphaTest: 0.05, fog: false, side: THREE.DoubleSide }));
+  redEyes.position.set(EYE.x, EYE.y, 0.014);
   redEyes.visible = false;
-  g.add(redEyes);
-  const base = [[skin, new THREE.Color(0xfbf1f4)], [cloth, new THREE.Color(0xf3c9dc)], [head.material, new THREE.Color(0xffffff)]];
-  const setShade = (k) => { const lin = Math.pow(k, 2.2); for (const [m, c] of base) m.color.copy(c).multiplyScalar(lin); };   // k is perceived brightness
+  card.add(eye, redEyes);
+  const PINK = new THREE.Color(0xff6fb5);
+  const setShade = (k) => {    // k: 1 = full pink, 0 = black (perceived brightness)
+    const lin = Math.pow(clamp(k, 0, 1), 2.2);
+    bodyMat.color.copy(PINK).multiplyScalar(lin);
+    gR.material.opacity = gG.material.opacity = 0.12 + 0.2 * (1 - k);   // the colour split grows as it darkens
+  };
+  setShade(1);
+  const _c = new THREE.Vector3();
+  const billboard = () => {
+    camera.getWorldPosition(_c);
+    card.rotation.y = Math.atan2(_c.x - g.position.x, _c.z - g.position.z) - g.rotation.y;
+    eye.visible = !redEyes.visible;
+  };
   g.visible = false;
   scene.add(g);
-  return { group: g, headY: 2.6, scareY: 2.8, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99, redEyes, setShade };
+  return { group: g, headY: EYE.y, scareY: EYE.y, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99, redEyes, setShade, billboard };
 })();
 
 // TV-static skin (used to be level 1's monster)
@@ -2441,9 +2470,9 @@ function peerOptions() {
 }
 
 // another player: a pale floating head with two black eyes, a faint body and two hands, in their own colour
-// Other players look like a little monkey (Darren, 2026-12-19): happy on level 1, sadder on every level after.
+// Other players look like a little furry monkey with no legs and thick arms (Darren, 2026-12-19): happy on level 1, sadder on every level after.
 // The figure is sized for the push-yourself-along movement: eyes about 0.76 m off the ground (where the game
-// already holds your head), short legs, long arms reaching to wherever that player's real hands are.
+// already holds your head), no legs, thick long arms reaching to wherever that player's real hands are.
 const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3 };
 const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
   g.clearRect(0, 0, s, s);
@@ -2493,9 +2522,29 @@ const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
   }
 }, false));
 
+// fur for the monkey (Darren): thousands of short wavy strands in browns, tiles seamlessly
+const FUR_TEX = canvasTex(256, (g, s) => {
+  g.fillStyle = '#6e4226'; g.fillRect(0, 0, s, s);
+  const cols = ['#5a321b', '#4a2814', '#86553a', '#93613f', '#3d2010', '#7a4a2a'];
+  g.lineCap = 'round';
+  for (let i = 0; i < 4200; i++) {
+    const x = Math.random() * s, y = Math.random() * s, len = 5 + Math.random() * 9;
+    const a = Math.PI / 2 + (Math.random() - 0.5) * 0.9;
+    g.strokeStyle = cols[i % cols.length]; g.lineWidth = 0.8 + Math.random() * 1.4;
+    for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) {
+      if (x + ox < -15 || x + ox > s + 15 || y + oy < -15 || y + oy > s + 15) continue;
+      g.beginPath(); g.moveTo(x + ox, y + oy);
+      g.quadraticCurveTo(x + ox + Math.cos(a + 0.4) * len * 0.5, y + oy + Math.sin(a + 0.4) * len * 0.5, x + ox + Math.cos(a) * len, y + oy + Math.sin(a) * len);
+      g.stroke();
+    }
+  }
+});
+
 function makeAvatar(i) {
   const col = AV_COLORS[i % AV_COLORS.length];
-  const fur = new THREE.MeshLambertMaterial({ color: 0x7a4a2a });
+  const fur = new THREE.MeshLambertMaterial({ map: FUR_TEX, color: 0xffffff });
+  const furArm = new THREE.MeshLambertMaterial({ map: FUR_TEX.clone(), color: 0xffffff });
+  furArm.map.repeat.set(1, 3); furArm.map.needsUpdate = true;
   const tan = new THREE.MeshLambertMaterial({ color: 0xe0b98c });
   // head (faces -z like the player's view)
   const head = new THREE.Group();
@@ -2510,7 +2559,7 @@ function makeAvatar(i) {
     inner.scale.set(0.4, 1, 1); inner.position.set(sx * 0.15, 0.01, 0);
     head.add(ear, inner);
   }
-  // body: round furry torso with a tan belly, short legs, a collar in this player's colour
+  // body: round furry torso with a tan belly, a collar in this player's colour
   const body = new THREE.Group();
   const torso = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 14), fur);
   torso.scale.set(1, 1.25, 0.85); torso.position.y = -0.33;
@@ -2520,23 +2569,17 @@ function makeAvatar(i) {
     new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 0.35 }));
   collar.rotation.x = Math.PI / 2; collar.position.y = -0.14;
   body.add(torso, belly, collar);
-  for (const sx of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.14, 4, 8), fur);
-    leg.position.set(sx * 0.08, -0.62, 0.0);
-    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), tan);
-    foot.scale.set(1, 0.5, 1.5); foot.position.set(sx * 0.08, -0.74, -0.03);
-    body.add(leg, foot);
-  }
+  // no legs (Darren): it hangs off its long arms like a gorilla-tag style player
   const tail = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16, Math.PI * 1.3), fur);
   tail.position.set(0, -0.42, 0.2); tail.rotation.y = Math.PI / 2;
   body.add(tail);
   // long arms, stretched each frame from the shoulders to the hands
   const hands = [0, 1].map(() => {
-    const hnd = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 9), tan);
+    const hnd = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 9), tan);
     hnd.scale.set(1, 0.75, 1.2);
     return hnd;
   });
-  const arms = [0, 1].map(() => new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 1, 8), fur));
+  const arms = [0, 1].map(() => new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 1, 12), furArm));   // thick arms (Darren)
   const all = [head, body, ...hands, ...arms];
   all.forEach((m) => { m.visible = false; scene.add(m); });
   let mood = -1;
