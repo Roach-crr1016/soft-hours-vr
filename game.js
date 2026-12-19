@@ -1451,6 +1451,88 @@ function buildPlainLevel() {
     sun.color.set(0xfff6e0); sun.intensity = 1.6; sun.castShadow = false;
     renderer.toneMapping = THREE.NoToneMapping;
   };
+  L.next = 'field';
+  buildRoot = scene;
+  return L;
+}
+
+// ================================================================ LEVEL 5: the crop field
+// Darren (2026-12-19), from his picture: flat green crop rows running off to the horizon under a plain blue sky,
+// and one small white house with a red roof far away. My choices: nothing hunts you here, it is dead quiet,
+// the house is about 250 m away, and reaching its door ends the game.
+function buildFieldLevel() {
+  const root = new THREE.Group();
+  buildRoot = root;
+  const L = { name: 'field', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
+  const SIZE = 900, HOUSE_Z = -250;
+  // crop rows: bright leafy stripes with dark soil furrows between them, running straight towards the house
+  const rows = canvasTex(256, (g, s) => {
+    g.fillStyle = '#4f8f2e'; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#2c561c'; g.fillRect(0, 0, 70, s);                     // furrow
+    for (let i = 0; i < 2600; i++) {                                       // leaves along the row
+      const x = 80 + Math.random() * 176, y = Math.random() * s, r = 3 + Math.random() * 7;
+      g.fillStyle = ['#6fb043', '#5aa035', '#82c24f', '#4a8a2a', '#3f7a24'][i % 5];
+      g.beginPath(); g.ellipse(x, y, r, r * 0.7, Math.random() * 3, 0, 7); g.fill();
+    }
+    for (let i = 0; i < 500; i++) { g.fillStyle = 'rgba(20,40,10,0.5)'; g.fillRect(Math.random() * 70, Math.random() * s, 3, 2); }
+  });
+  const ground = new THREE.Mesh(stripGeo(SIZE, SIZE, 1.1), new THREE.MeshLambertMaterial({ map: rows }));
+  ground.position.z = HOUSE_Z / 2;
+  root.add(ground);
+  colliders.push(new THREE.Box3(new THREE.Vector3(-SIZE / 2, -1, HOUSE_Z / 2 - SIZE / 2), new THREE.Vector3(SIZE / 2, 0, HOUSE_Z / 2 + SIZE / 2)));
+  // invisible walls far out in the haze so you can't wander off the edge of the world
+  const E = 200;
+  for (const [x0, z0, x1, z1] of [[-E, HOUSE_Z - 60, E, HOUSE_Z - 59], [-E, 60, E, 61], [-E - 1, HOUSE_Z - 60, -E, 61], [E, HOUSE_Z - 60, E + 1, 61]]) {
+    colliders.push(new THREE.Box3(new THREE.Vector3(x0, -1, z0), new THREE.Vector3(x1, 40, z1)));
+  }
+  // the house: white walls, a red gable roof, a dark door facing you
+  const hw = 7, hd = 6, hh = 4;
+  const white = new THREE.MeshLambertMaterial({ color: 0xf4f1ea });
+  const red = new THREE.MeshLambertMaterial({ color: 0xc81e1e, side: THREE.DoubleSide });
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(hw, hh, hd), white);
+  walls.position.set(0, hh / 2, HOUSE_Z);
+  root.add(walls);
+  colliders.push(new THREE.Box3().setFromObject(walls));
+  const roofH = 2.6, over = 0.5;
+  const slope = Math.hypot(hw / 2 + over, roofH);
+  for (const sx of [-1, 1]) {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(slope, 0.18, hd + over * 2), red);
+    r.position.set(sx * (hw / 4 + over / 2), hh + roofH / 2, HOUSE_Z);
+    r.rotation.z = -sx * Math.atan2(roofH, hw / 2 + over);
+    root.add(r);
+  }
+  const gable = new THREE.Shape(); gable.moveTo(-hw / 2, 0); gable.lineTo(hw / 2, 0); gable.lineTo(0, roofH); gable.closePath();
+  for (const zz of [HOUSE_Z + hd / 2, HOUSE_Z - hd / 2]) {
+    const gm = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshLambertMaterial({ color: 0xf4f1ea, side: THREE.DoubleSide }));
+    gm.position.set(0, hh, zz);
+    root.add(gm);
+  }
+  const doorM = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.08), new THREE.MeshLambertMaterial({ color: 0x3a2418 }));
+  doorM.position.set(0, 1.05, HOUSE_Z + hd / 2 + 0.03);
+  root.add(doorM);
+  for (const wx of [-2.3, 2.3]) {
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.MeshBasicMaterial({ color: 0x1b2a3a }));
+    win.position.set(wx, 2.2, HOUSE_Z + hd / 2 + 0.01);
+    root.add(win);
+  }
+  L.exitPoint = new THREE.Vector3(0, 1.0, HOUSE_Z + hd / 2 + 0.4);
+  L.exitAlways = true;
+  L.exitGlow = new THREE.MeshBasicMaterial();
+  L.exitMaxOpacity = 0;
+  L.start = new THREE.Vector3(0, 0, 0);
+  L.startYaw = 0;                      // looking down the rows at the house
+  L.intro = []; L.exitText = []; L.hudText = ''; L.noMusic = true;
+  L.wrap = () => {};
+  L.placeMonsterFar = () => {};
+  L.clampMonster = (p) => p;
+  L.env = () => {
+    scene.background = new THREE.Color(0x3d86cc);       // the picture's plain blue sky
+    scene.fog = new THREE.Fog(0x9cc4e4, 120, 420);
+    hemi.color.set(0xeaf4ff); hemi.groundColor.set(0x4a7a2a);
+    L.hemiBase = 1.4;
+    sun.color.set(0xfff6e4); sun.intensity = 1.7; sun.castShadow = false;
+    renderer.toneMapping = THREE.NoToneMapping;
+  };
   L.next = 'end';
   buildRoot = scene;
   return L;
@@ -2289,7 +2371,7 @@ function loadLevel(name, withSeed) {
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
   if (net) net.sent = false;
-  L = name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  L = name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   groundAt = L.groundAt || null;
   L.env();
@@ -2564,7 +2646,7 @@ function peerOptions() {
 // Other players look like a little furry monkey with no legs and thick arms (Darren, 2026-12-19): happy on level 1, sadder on every level after.
 // The figure is sized for the push-yourself-along movement: eyes about 0.52 m off the ground (where the game
 // already holds your head), no legs, thick long arms reaching to wherever that player's real hands are.
-const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3 };
+const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3 };
 const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
   g.clearRect(0, 0, s, s);
   // tan face: two eye patches joined over a big muzzle
@@ -2934,7 +3016,7 @@ class Net {
 
 // ---------------------------------------------------------------- startup
 const params = new URLSearchParams(location.search);
-loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain' }[params.get('level')] || 'neighbourhood');
+loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field' }[params.get('level')] || 'neighbourhood');
 rig.position.set(L.start.x, L.start.y, L.start.z);
 rig.rotation.y = L.startYaw;
 renderer.setAnimationLoop(loop);
