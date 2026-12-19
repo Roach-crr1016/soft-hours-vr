@@ -1171,7 +1171,7 @@ const stalker = (() => {
   body.position.y = 2.0;
   g.add(body);
   const S = 2.2 / 1373;                           // metres per pixel of the source picture (eye about 1 m wide)
-  const WING = 1.75;                              // wings drawn bigger than in the picture: about a 3.8 m wingspan
+  const WING = 1.6;                               // wings drawn bigger than in the picture: about a 3.6 m wingspan
   const img = (file) => { const t = photo(file); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
   const flat = (file, wpx, hpx) => new THREE.Mesh(new THREE.PlaneGeometry(wpx * S, hpx * S),
     new THREE.MeshBasicMaterial({ map: img(file), transparent: true, alphaTest: 0.04, side: THREE.DoubleSide, depthWrite: false }));
@@ -1179,15 +1179,19 @@ const stalker = (() => {
   eye.position.z = 0.03;
   eye.renderOrder = 3;
   body.add(eye);
-  // each wing hangs from a hinge at the middle of the eye, so it can beat and sweep back
-  const wings = [['angel_wing_l.png', 697, -1], ['angel_wing_r.png', 676, 1]].map(([file, wpx, side]) => {
+  // the two wings are clean see-through PNGs cut straight out of the picture (left and right).
+  // Each hangs from a hinge where it meets the top corner of the eye, so it can beat and sweep back.
+  // Numbers are pixel boxes in the source picture; the eye's centre there is (730, 685).
+  const wings = [['angel_wing_l.png', [34, 447, 690, 1173], -1], ['angel_wing_r.png', [790, 437, 1406, 1148], 1]].map(([file, [x0, y0, x1, y1], side]) => {
     const hinge = new THREE.Group();
     hinge.rotation.order = 'YZX';
-    const w = flat(file, wpx, 737);
-    w.position.set(side * wpx * S / 2, -(737 / 2 - 249) * S, 0);   // line the wing picture up with the eye
-    hinge.scale.setScalar(WING);
+    const hx = 730 + side * 200, hy = 625;                 // hinge point in picture pixels
+    hinge.position.set((hx - 730) * S, -(hy - 685) * S, -0.01);
+    const w = flat(file, x1 - x0, y1 - y0);
+    w.position.set(((x0 + x1) / 2 - hx) * S, -((y0 + y1) / 2 - hy) * S, 0);
     w.renderOrder = 2;
     hinge.add(w);
+    hinge.scale.setScalar(WING);
     body.add(hinge);
     return { hinge, side };
   });
