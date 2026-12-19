@@ -1157,68 +1157,80 @@ function buildVoid() {
 }
 
 // ================================================================ LEVEL 4: the grassy plain
-// Darren (2026-12-19): level 4 is a grassy plain. The walls are his photo of a blue evening sky with
-// sunset-lit clouds (assets/plain_wall.jpg), and the roof is a flat ceiling in the same blue. Gameplay kept from the old pool maze (my choice):
-// find the 5 music boxes while the watcher creeps up when unseen, then walk into a real black doorway.
-const PLAIN_BLUE = 0x6f8096;   // sampled from the clear blue in Darren's sky photo
-const HALF = 30;                 // the plain is 60 m x 60 m inside its picture walls
-const PW_H = 10, PW_W = PW_H * 1167 / 648;   // wall picture tiles keep the photo's shape
+// Darren (2026-12-19): level 4 is a grass plain on a hill, closed in by flat baby-blue walls and roof
+// (the blue he picked from the roof of the earlier version). Gameplay kept from the old pool maze (my choice):
+// find the 5 music boxes while the watcher creeps up when unseen, then walk into a black doorway on the hilltop.
+const PLAIN_BLUE = 0x6f8096;
+const HALF = 30;                 // the plain is 60 m x 60 m inside its walls
+const PW_H = 16;                 // wall / roof height (the hilltop is ~5 m up)
+const HILL_Z = -12;              // the crest sits towards the far wall
+function plainHeight(x, z) {
+  const d2 = x * x + (z - HILL_Z) * (z - HILL_Z);
+  return 5.2 * Math.exp(-d2 / (2 * 13 * 13)) + 0.35 * Math.sin(x * 0.23 + 1.3) * Math.cos(z * 0.19) + 0.35;
+}
 
 function buildPlainLevel() {
   const root = new THREE.Group();
   buildRoot = root;
   const L = { name: 'plain', root, monster: watcher, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
+  L.groundAt = plainHeight;      // collideSphere treats this as a smooth floor
 
-  // grass: the photo grass tinted to the bright green of Darren's picture
-  const ground = new THREE.Mesh(stripGeo(HALF * 2 + 4, HALF * 2 + 4, 2.5), photoMat('grass', { color: 0x9ccc5a }));
+  // grass hill: a displaced plane with the photo grass tinted bright green
+  const S2 = HALF * 2 + 2, SEG = 124;
+  const hg = new THREE.PlaneGeometry(S2, S2, SEG, SEG);
+  hg.rotateX(-Math.PI / 2);
+  const pos = hg.attributes.position, uv = hg.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setY(i, plainHeight(pos.getX(i), pos.getZ(i)));
+    uv.setXY(i, uv.getX(i) * S2 / 2.5, uv.getY(i) * S2 / 2.5);
+  }
+  hg.computeVertexNormals();
+  const ground = new THREE.Mesh(hg, photoMat('grass', { color: 0x9ccc5a }));
   ground.receiveShadow = true;
   root.add(ground);
-  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - 2, -1, -HALF - 2), new THREE.Vector3(HALF + 2, 0, HALF + 2)));
 
-  // the four walls: unlit, his photo repeated (mirrored so the edges meet without seams)
-  const wallTex = photo('plain_wall.jpg');
-  wallTex.wrapS = THREE.MirroredRepeatWrapping; wallTex.wrapT = THREE.ClampToEdgeWrapping;
-  wallTex.repeat.set((HALF * 2) / PW_W, 1);
-  const wallMat = new THREE.MeshBasicMaterial({ map: wallTex, fog: false });
+  // the four walls and the roof: flat, unlit baby blue, so you can't tell where the sky ends
+  const blue = new THREE.MeshBasicMaterial({ color: PLAIN_BLUE, fog: false });
   for (let k = 0; k < 4; k++) {
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, PW_H), wallMat);
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, PW_H + 2), blue);
     const ang = k * Math.PI / 2;
-    w.position.set(Math.sin(ang) * -HALF, PW_H / 2 - 0.02, Math.cos(ang) * -HALF);
+    w.position.set(Math.sin(ang) * -HALF, PW_H / 2 - 1, Math.cos(ang) * -HALF);
     w.rotation.y = ang;
     root.add(w);
   }
-  // the roof: flat, the same blue as the sky in his photo
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), new THREE.MeshBasicMaterial({ color: PLAIN_BLUE, fog: false }));
+  const roof = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), blue);
   roof.rotation.x = Math.PI / 2;
   roof.position.y = PW_H - 0.03;
   root.add(roof);
   const T2 = 0.5;
-  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, 0, -HALF - T2), new THREE.Vector3(HALF + T2, PW_H, -HALF)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, 0, HALF), new THREE.Vector3(HALF + T2, PW_H, HALF + T2)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, 0, -HALF), new THREE.Vector3(-HALF, PW_H, HALF)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(HALF, 0, -HALF), new THREE.Vector3(HALF + T2, PW_H, HALF)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, -2, -HALF - T2), new THREE.Vector3(HALF + T2, PW_H, -HALF)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, -2, HALF), new THREE.Vector3(HALF + T2, PW_H, HALF + T2)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, -2, -HALF), new THREE.Vector3(-HALF, PW_H, HALF)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(HALF, -2, -HALF), new THREE.Vector3(HALF + T2, PW_H, HALF)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HALF, PW_H, -HALF), new THREE.Vector3(HALF, PW_H + 1, HALF)));
 
-  // the exit: a lone black doorway standing in the grass, like the one in the picture
-  const dz = -HALF + 7;
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.4, 0.25), new THREE.MeshBasicMaterial({ color: 0x050506 }));
-  slab.position.set(0, 1.2, dz);
+  // the exit: a lone black doorway standing on top of the hill
+  const dz = HILL_Z, dy = plainHeight(0, dz);
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.6, 0.25), new THREE.MeshBasicMaterial({ color: 0x050506 }));
+  slab.position.set(0, dy + 1.1, dz);
   root.add(slab);
-  colliders.push(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, 1.2, dz - 0.05), new THREE.Vector3(1.3, 2.4, 0.15)));
+  colliders.push(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, dy + 1.1, dz - 0.05), new THREE.Vector3(1.3, 2.6, 0.15)));
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,255,255,1)'), depthWrite: false, transparent: true, opacity: 0 }));
   glow.scale.set(3.2, 3.8, 1);
-  glow.position.set(0, 1.2, dz + 0.2);
+  glow.position.set(0, dy + 1.2, dz + 0.2);
   root.add(glow);
-  L.exitPoint = new THREE.Vector3(0, 1.1, dz + 0.4);
+  L.exitPoint = new THREE.Vector3(0, dy + 1.1, dz + 0.4);
   L.exitGlow = glow.material;
   L.exitMaxOpacity = 0.55;
 
   // five music boxes floating over the grass, spread out and away from the start
-  L.start = new THREE.Vector3(0, 0, HALF - 4);
-  L.startYaw = 0;            // facing the black doorway
+  L.start = new THREE.Vector3(0, plainHeight(0, HALF - 4), HALF - 4);
+  L.startYaw = 0;            // facing up the hill to the black doorway
   const spots = [];
   for (let tries = 0; spots.length < T.memories && tries < 500; tries++) {
-    const v = new THREE.Vector3((rand() * 2 - 1) * (HALF - 5), 0.7, (rand() * 2 - 1) * (HALF - 5));
-    if (v.distanceTo(L.start) < 12 || Math.hypot(v.x, v.z - dz) < 5) continue;
+    const v = new THREE.Vector3((rand() * 2 - 1) * (HALF - 5), 0, (rand() * 2 - 1) * (HALF - 5));
+    v.y = plainHeight(v.x, v.z) + 0.7;
+    if (Math.hypot(v.x - L.start.x, v.z - L.start.z) < 12 || Math.hypot(v.x, v.z - dz) < 5) continue;
     if (spots.some((o) => o.distanceTo(v) < 12)) continue;
     spots.push(v);
   }
@@ -1231,14 +1243,14 @@ function buildPlainLevel() {
     camera.getWorldPosition(_head);
     for (let tries = 0; tries < 80; tries++) {
       const x = (rand() * 2 - 1) * (HALF - 3), z = (rand() * 2 - 1) * (HALF - 3);
-      if (Math.hypot(x - _head.x, z - _head.z) > minDist) { L.monster.group.position.set(x, 0, z); return; }
+      if (Math.hypot(x - _head.x, z - _head.z) > minDist) { L.monster.group.position.set(x, plainHeight(x, z), z); return; }
     }
-    L.monster.group.position.set(HALF - 3, 0, -HALF + 3);
+    L.monster.group.position.set(HALF - 3, plainHeight(HALF - 3, -HALF + 3), -HALF + 3);
   };
-  L.clampMonster = (p) => { p.x = clamp(p.x, -HALF + 1, HALF - 1); p.z = clamp(p.z, -HALF + 1, HALF - 1); return p; };
+  L.clampMonster = (p) => { p.x = clamp(p.x, -HALF + 1, HALF - 1); p.z = clamp(p.z, -HALF + 1, HALF - 1); p.y = plainHeight(p.x, p.z); return p; };
   L.env = () => {
     scene.background = new THREE.Color(PLAIN_BLUE);
-    scene.fog = new THREE.Fog(0x9aa6b4, 30, 110);
+    scene.fog = new THREE.Fog(0x8d9cae, 25, 90);
     hemi.color.set(0xeaf6ff); hemi.groundColor.set(0x6d8a3c);
     L.hemiBase = 1.6;
     sun.color.set(0xfff6e0); sun.intensity = 1.6; sun.castShadow = false;
@@ -1526,6 +1538,7 @@ function applyTvLook() {
 // ---------------------------------------------------------------- collision
 const _cp = new THREE.Vector3();
 // Pushes a sphere out of every box it overlaps. Returns true on hit; outCorr is the summed push.
+let groundAt = null;   // set per level when the floor is a heightfield
 function collideSphere(center, r, outCorr, outNormal) {
   outCorr.set(0, 0, 0);
   let hit = false;
@@ -1552,9 +1565,19 @@ function collideSphere(center, r, outCorr, outNormal) {
     }
     hit = true;
   }
+  if (groundAt) { // smooth heightfield floor (level 4's hill)
+    const e = 0.15, h = groundAt(center.x, center.z);
+    if (center.y - r < h + 0.05) {
+      _gn.set(groundAt(center.x - e, center.z) - groundAt(center.x + e, center.z), 2 * e,
+        groundAt(center.x, center.z - e) - groundAt(center.x, center.z + e)).normalize();
+      const pen = (h - center.y) * _gn.y + r;
+      if (pen > 0) { outCorr.addScaledVector(_gn, pen); hit = true; }
+    }
+  }
   if (hit && outNormal) outNormal.copy(outCorr).normalize();
   return hit;
 }
+const _gn = new THREE.Vector3();
 
 const _ray = new THREE.Ray();
 const _hitP = new THREE.Vector3();
@@ -1997,6 +2020,7 @@ function loadLevel(name, withSeed) {
   if (net) net.sent = false;
   L = name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
+  groundAt = L.groundAt || null;
   L.env();
   flashlight.visible = !!L.flashlight;
   omen.visible = false;
@@ -2010,7 +2034,7 @@ let levelTime = 0;
 function resetGame() {
   found = 0;
   for (const m of L.memories) { m.taken = false; m.group.visible = true; m.group.position.copy(m.base); }
-  rig.position.set(L.start.x, 0.2, L.start.z);
+  rig.position.set(L.start.x, L.start.y + 0.2, L.start.z);
   yaw = L.startYaw;
   rig.rotation.set(0, L.startYaw, 0);
   velocity.set(0, 0, 0); velHist.length = 0;
@@ -2071,6 +2095,7 @@ function stepMonster(dt) {
       w.position.x += (dx / td) * sp * dt;
       w.position.z += (dz / td) * sp * dt;
     }
+    if (L.groundAt) w.position.y = L.groundAt(w.position.x, w.position.z);
     M.stepTimer -= dt;
     if (M.stepTimer <= 0) { M.stepTimer = 0.75; if (M.dist < 16) sfx.step(_wHead); }
   }
@@ -2181,7 +2206,7 @@ function loop() {
     rig.updateMatrixWorld(true);
     resolveBody(dt, contacts > 0);
     L.wrap();
-    if (rig.position.y < -15) { rig.position.set(L.start.x, 1, L.start.z); velocity.set(0, 0, 0); }
+    if (rig.position.y < -15) { rig.position.set(L.start.x, L.start.y + 1, L.start.z); velocity.set(0, 0, 0); }
     levelTime += dt;
     const M = L.monster;
     if (M) { if (net && !net.host) stepMonsterRemote(dt); else stepMonster(dt); }
@@ -2446,7 +2471,7 @@ class Net {
 // ---------------------------------------------------------------- startup
 const params = new URLSearchParams(location.search);
 loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain' }[params.get('level')] || 'neighbourhood');
-rig.position.set(L.start.x, 0, L.start.z);
+rig.position.set(L.start.x, L.start.y, L.start.z);
 rig.rotation.y = L.startYaw;
 renderer.setAnimationLoop(loop);
 
