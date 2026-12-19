@@ -1565,12 +1565,16 @@ function buildFieldLevel() {
   // Darren's grey eye with the huge black pupil (assets/field_eye.png, cut off its black background)
   const fieldEyeTex = photo('field_eye.png'); fieldEyeTex.wrapS = fieldEyeTex.wrapT = THREE.ClampToEdgeWrapping;
   const eyeMat = new THREE.SpriteMaterial({ map: fieldEyeTex, transparent: true, fog: false, depthWrite: false });
-  // and one huge eye straight up on the roof of the sky, looking down at you (Darren)
-  const roofEye = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.68), new THREE.MeshBasicMaterial({ map: fieldEyeTex, transparent: true, fog: false, depthWrite: false, side: THREE.DoubleSide }));
-  roofEye.rotation.x = Math.PI / 2;           // face down
-  roofEye.visible = false; roofEye.renderOrder = 1;
-  root.add(roofEye);
-  let roofK = 0;
+  // Darren (2026-12-19): every sky eye is as big as the huge one overhead (120 m wide, 140 m away) and none of
+  // them overlap. Their spots on the sky dome are picked once, spread out (the first one straight overhead,
+  // looking down), and they stay put round you as you move.
+  const EYE_R = 140, EYE_W = 120, EYE_SEP = 2 * Math.atan(EYE_W / 2 / EYE_R) * 1.05;   // min angle between two eyes
+  const eyeDirs = [new THREE.Vector3(0, 1, 0)];
+  for (let tries = 0; tries < 4000 && eyeDirs.length < 40; tries++) {
+    const a = Math.random() * Math.PI * 2, el = 0.2 + Math.random() * (Math.PI / 2 - 0.2);
+    const d = new THREE.Vector3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el));
+    if (eyeDirs.every((o) => o.angleTo(d) > EYE_SEP)) eyeDirs.push(d);
+  }
   let gone = -1, nextScream = 0, nextLaugh = 0, nextEye = 0, falling = false, fallV = 0;
   const _fp = new THREE.Vector3();
   L.update = (dt) => {
@@ -1593,23 +1597,16 @@ function buildFieldLevel() {
       }
       // more and more eyes open across the sky
       nextEye -= dt;
-      while (nextEye <= 0 && skyEyes.length < 260) {
-        nextEye += Math.max(0.02, 0.12 - (gone - 10) * 0.01);
+      if (nextEye <= 0 && skyEyes.length < eyeDirs.length) {
+        nextEye = 0.7;
         const e = new THREE.Sprite(eyeMat);
-        const a = Math.random() * Math.PI * 2, el = 0.55 + Math.random() * 0.95, r = 150 + Math.random() * 90;   // high up, staring down
-        e.position.set(_fp.x + Math.cos(a) * Math.cos(el) * r, Math.sin(el) * r, _fp.z + Math.sin(a) * Math.cos(el) * r);
-        e.userData.size = 10 + Math.random() * 22; e.userData.t = 0;
+        e.userData.dir = eyeDirs[skyEyes.length]; e.userData.t = 0;
         e.scale.setScalar(0.01); e.renderOrder = 2;
         root.add(e); skyEyes.push(e);
       }
     }
-    if (gone >= 10) {
-      roofEye.visible = true;
-      roofK = Math.min(1, roofK + dt * 0.5);               // opens over 2 s
-      roofEye.position.set(_fp.x, 140, _fp.z);              // always right above you
-      roofEye.scale.set(120, 120 * roofK * roofK, 1);
-    }
-    for (const e of skyEyes) { if (e.userData.t < 1) { e.userData.t = Math.min(1, e.userData.t + dt * 1.5); const k = e.userData.t; e.scale.set(e.userData.size, e.userData.size * 0.68 * k * k, 1); } }
+    for (const e of skyEyes) e.position.copy(_fp).addScaledVector(e.userData.dir, EYE_R);
+    for (const e of skyEyes) { if (e.userData.t < 1) { e.userData.t = Math.min(1, e.userData.t + dt * 0.6); const k = e.userData.t; e.scale.set(EYE_W, EYE_W * 0.68 * k * k, 1); } }
     if (gone >= 20 && !falling) {
       // the floor falls away beneath you into a black pit
       falling = true;
