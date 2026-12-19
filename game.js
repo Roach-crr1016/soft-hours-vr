@@ -1504,17 +1504,17 @@ const omenTex = [0, 1, 2].map((layout) => canvasTexWH(1024, 1024, (g) => {
   g.clearRect(0, 0, 1024, 1024);
   g.textAlign = 'center'; g.textBaseline = 'middle';
   let n = layout;
-  for (let r = 0; r < 12; r++) {
-    const y = 48 + r * 84;
-    const stagger = r % 2 ? 128 : 0;
-    for (let c = 0; c < 3; c++) {
-      if (Math.random() < 0.18) { n++; continue; }          // leave the odd gap
-      const x = 128 + stagger + c * 300 + (Math.random() - 0.5) * 60;
-      if (x > 990) continue;
+  for (let r = 0; r < 17; r++) {                          // lots of them (Darren: "and more")
+    const y = 30 + r * 60;
+    const stagger = r % 2 ? 110 : 0;
+    for (let c = 0; c < 5; c++) {
+      if (Math.random() < 0.06) { n++; continue; }          // leave the odd gap
+      const x = 90 + stagger + c * 220 + (Math.random() - 0.5) * 40;
+      if (x > 1000) continue;
       g.save();
       g.translate(x, y + (Math.random() - 0.5) * 18);
       g.rotate((Math.random() - 0.5) * 0.18);
-      g.font = `bold ${(40 + Math.random() * 16) | 0}px Impact, "Arial Black", Arial, sans-serif`;
+      g.font = `bold ${(30 + Math.random() * 12) | 0}px Impact, "Arial Black", Arial, sans-serif`;
       g.fillStyle = Math.random() < 0.8 ? '#e80000' : '#9a0000';
       g.shadowColor = '#ff0000'; g.shadowBlur = 10;
       g.fillText(OMEN[n++ % OMEN.length], 0, 0);
