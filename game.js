@@ -1164,7 +1164,7 @@ const staticMat = new THREE.ShaderMaterial({
     }`,
 });
 // Level 1's monster (Darren's picture, 2026-12-19): one huge red-rimmed black eye on white feathered wings.
-// It flies at head height, beating its wings, with sparkles drifting round it.
+// It hovers at head height with its wings held open, sparkles drifting round it.
 const stalker = (() => {
   const g = new THREE.Group();
   const body = new THREE.Group();                 // bobs up and down inside g (g is what the game moves and turns)
@@ -1177,15 +1177,16 @@ const stalker = (() => {
     new THREE.MeshBasicMaterial({ map: img(file), transparent: true, alphaTest: 0.04, side: THREE.DoubleSide, depthWrite: false }));
   const eye = flat('angel_eye.png', 637, 314);
   eye.position.z = 0.03;
+  eye.scale.setScalar(1.15);                      // a touch bigger so it covers where the bigger wings meet it
   eye.renderOrder = 3;
   body.add(eye);
   // the two wings are clean see-through PNGs cut straight out of the picture (left and right).
-  // Each hangs from a hinge where it meets the top corner of the eye, so it can beat and sweep back.
+  // Each sits where it meets the top corner of the eye.
   // Numbers are pixel boxes in the source picture; the eye's centre there is (730, 685).
   const wings = [['angel_wing_l.png', [34, 447, 690, 1173], -1], ['angel_wing_r.png', [790, 437, 1406, 1148], 1]].map(([file, [x0, y0, x1, y1], side]) => {
     const hinge = new THREE.Group();
     hinge.rotation.order = 'YZX';
-    const hx = 730 + side * 200, hy = 625;                 // hinge point in picture pixels
+    const hx = 730 + side * 230, hy = 740;                 // hinge point in picture pixels
     hinge.position.set((hx - 730) * S, -(hy - 685) * S, -0.01);
     const w = flat(file, x1 - x0, y1 - y0);
     w.position.set(((x0 + x1) / 2 - hx) * S, -((y0 + y1) / 2 - hy) * S, 0);
@@ -1216,11 +1217,7 @@ const stalker = (() => {
     group: g, headY: 2.0, scareY: 2.0, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99,
     anim(t) {
       body.position.y = 2.0 + Math.sin(t * 1.7) * 0.12;
-      const beat = Math.sin(t * 5.5);
-      for (const { hinge, side } of wings) {
-        hinge.rotation.y = side * (0.12 + beat * 0.28);          // sweep the tips back and forth
-        hinge.rotation.z = side * beat * 0.35;                    // and beat them up and down
-      }
+      // wings hold still, spread flat like in the picture (Darren asked for no flapping)
       sparkles.rotation.y = t * 0.25;
     },
   };
