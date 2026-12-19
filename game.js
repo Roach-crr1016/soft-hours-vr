@@ -1485,6 +1485,7 @@ function buildFieldLevel() {
   // each leafy stripe of the ground gets a line of round, lumpy bushes about head high on a monkey, so you
   // walk down the dark furrows between them towards the house. All rows are one merged mesh (one draw call).
   const BUSH_X = 46, BZ0 = 22, BZ1 = HOUSE_Z + 12;
+  let bushes = null;
   {
     const leaf = canvasTex(256, (g, s) => {
       g.fillStyle = '#e4f4d4'; g.fillRect(0, 0, s, s);
@@ -1529,7 +1530,7 @@ function buildFieldLevel() {
     bg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     bg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     bg.setIndex(idx); bg.computeVertexNormals();
-    const bushes = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({ map: leaf, vertexColors: true, side: THREE.DoubleSide }));
+    bushes = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({ map: leaf, vertexColors: true, side: THREE.DoubleSide }));
     bushes.frustumCulled = false;
     root.add(bushes);
   }
@@ -1538,38 +1539,79 @@ function buildFieldLevel() {
   for (const [x0, z0, x1, z1] of [[-E, HOUSE_Z - 60, E, HOUSE_Z - 59], [-E, BZ0, E, BZ0 + 1], [-E - 1, HOUSE_Z - 60, -E, BZ0 + 1], [E, HOUSE_Z - 60, E + 1, BZ0 + 1]]) {
     colliders.push(new THREE.Box3(new THREE.Vector3(x0, -1, z0), new THREE.Vector3(x1, 40, z1)));
   }
-  // the house: white walls, a red gable roof, a dark door facing you
-  const hw = 7, hd = 6, hh = 4;
-  const white = new THREE.MeshLambertMaterial({ color: 0xf4f1ea });
-  const red = new THREE.MeshLambertMaterial({ color: 0xc81e1e, side: THREE.DoubleSide });
-  const walls = new THREE.Mesh(new THREE.BoxGeometry(hw, hh, hd), white);
-  walls.position.set(0, hh / 2, HOUSE_Z);
-  root.add(walls);
-  colliders.push(new THREE.Box3().setFromObject(walls));
-  const roofH = 2.6, over = 0.5;
-  const slope = Math.hypot(hw / 2 + over, roofH);
-  for (const sx of [-1, 1]) {
-    const r = new THREE.Mesh(new THREE.BoxGeometry(slope, 0.18, hd + over * 2), red);
-    r.position.set(sx * (hw / 4 + over / 2), hh + roofH / 2, HOUSE_Z);
-    r.rotation.z = -sx * Math.atan2(roofH, hw / 2 + over);
-    root.add(r);
-  }
-  const gable = new THREE.Shape(); gable.moveTo(-hw / 2, 0); gable.lineTo(hw / 2, 0); gable.lineTo(0, roofH); gable.closePath();
-  for (const zz of [HOUSE_Z + hd / 2, HOUSE_Z - hd / 2]) {
-    const gm = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshLambertMaterial({ color: 0xf4f1ea, side: THREE.DoubleSide }));
-    gm.position.set(0, hh, zz);
-    root.add(gm);
-  }
-  const doorM = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.08), new THREE.MeshLambertMaterial({ color: 0x3a2418 }));
-  doorM.position.set(0, 1.05, HOUSE_Z + hd / 2 + 0.03);
-  root.add(doorM);
-  for (const wx of [-2.3, 2.3]) {
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.MeshBasicMaterial({ color: 0x1b2a3a }));
-    win.position.set(wx, 2.2, HOUSE_Z + hd / 2 + 0.01);
-    root.add(win);
-  }
-  L.exitPoint = new THREE.Vector3(0, 1.0, HOUSE_Z + hd / 2 + 0.4);
-  L.exitAlways = true;
+  // the house (Darren 2026-12-19): a flat cut-out of his picture of a pink two-storey house (assets/field_house.png)
+  // that always turns to face you. Get close and it vanishes. 10 s later: his scream on a loop, laughter all round
+  // and eyes opening across the sky. 20 s after it vanished the ground drops away into a black pit, and you fall
+  // through it into the next level.
+  const houseTex = photo('field_house.png'); houseTex.wrapS = houseTex.wrapT = THREE.ClampToEdgeWrapping;
+  const HH = 9, HWID = HH * 624 / 450;
+  const hgeo = new THREE.PlaneGeometry(HWID, HH); hgeo.translate(0, HH / 2 - 0.15, 0);
+  const house = new THREE.Mesh(hgeo, new THREE.MeshLambertMaterial({ map: houseTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide }));
+  house.position.set(0, 0, HOUSE_Z);
+  root.add(house);
+  const VANISH_AT = 22;              // metres from the house
+  // the black pit under the field: an open-topped black drum, hidden under the ground until the ground falls
+  const pitMat = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, fog: false });
+  const pit = new THREE.Group();
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(420, 420, 400, 48, 1, true), pitMat);
+  drum.position.y = -200.3;
+  const pitFloor = new THREE.Mesh(new THREE.CircleGeometry(420, 48), pitMat);
+  pitFloor.rotation.x = -Math.PI / 2; pitFloor.position.y = -400;
+  pit.add(drum, pitFloor); pit.position.z = HOUSE_Z / 2;
+  root.add(pit);
+  const groundBox = colliders[colliders.length - 5];          // the big ground collider (pushed before the 4 walls)
+  // eyes that open in the sky
+  const skyEyes = [];
+  const eyeMat = new THREE.SpriteMaterial({ map: EYE_TEX, transparent: true, fog: false, depthWrite: false });
+  let gone = -1, nextScream = 0, nextLaugh = 0, nextEye = 0, falling = false, fallV = 0;
+  const _fp = new THREE.Vector3();
+  L.update = (dt) => {
+    camera.getWorldPosition(_fp);
+    if (gone < 0) {
+      house.rotation.y = Math.atan2(_fp.x - house.position.x, _fp.z - house.position.z);
+      if (Math.hypot(_fp.x - house.position.x, _fp.z - house.position.z) < VANISH_AT) { gone = 0; house.visible = false; }
+      return;
+    }
+    gone += dt;
+    if (gone >= 10) {
+      // his scream, over and over, with laughter from every side
+      nextScream -= dt;
+      if (nextScream <= 0) { nextScream = 1.3 + Math.random() * 0.6; sfx.screamClip(_fp.clone().add(new THREE.Vector3(Math.random() * 16 - 8, 2, Math.random() * 16 - 8))); }
+      nextLaugh -= dt;
+      if (nextLaugh <= 0) {
+        nextLaugh = 0.25 + Math.random() * 0.5;
+        const a = Math.random() * Math.PI * 2;
+        sfx.laugh(_fp.clone().add(new THREE.Vector3(Math.cos(a) * 4, 1, Math.sin(a) * 4)), 0.5, [130, 175, 240, 330][(Math.random() * 4) | 0]);
+      }
+      // more and more eyes open across the sky
+      nextEye -= dt;
+      while (nextEye <= 0 && skyEyes.length < 260) {
+        nextEye += Math.max(0.02, 0.12 - (gone - 10) * 0.01);
+        const e = new THREE.Sprite(eyeMat);
+        const a = Math.random() * Math.PI * 2, el = 0.12 + Math.random() * 1.2, r = 150 + Math.random() * 90;
+        e.position.set(_fp.x + Math.cos(a) * Math.cos(el) * r, Math.sin(el) * r, _fp.z + Math.sin(a) * Math.cos(el) * r);
+        e.userData.size = 10 + Math.random() * 22; e.userData.t = 0;
+        e.scale.setScalar(0.01); e.renderOrder = 2;
+        root.add(e); skyEyes.push(e);
+      }
+    }
+    for (const e of skyEyes) { if (e.userData.t < 1) { e.userData.t = Math.min(1, e.userData.t + dt * 1.5); const k = e.userData.t; e.scale.set(e.userData.size, e.userData.size * k * k, 1); } }
+    if (gone >= 20 && !falling) {
+      // the floor falls away beneath you into a black pit
+      falling = true;
+      groundBox.min.y = groundBox.max.y = -9999;
+      scene.fog = null;
+    }
+    if (falling) {
+      fallV += dt * 9;
+      ground.position.y -= fallV * dt; bushes.position.y -= fallV * dt;
+      if (rig.position.y < -6) finishLevel();
+    }
+  };
+  L.exitFadeAt = 0; L.exitHold = 2.2;
+  L.stepExit = () => fade.material.color.set(0x000000);      // you fall into black
+  L.exitPoint = new THREE.Vector3(0, -100, 0);               // no door any more
+  L.exitAlways = false;
   L.exitGlow = new THREE.MeshBasicMaterial();
   L.exitMaxOpacity = 0;
   L.start = new THREE.Vector3(0, 0, 0);
@@ -2593,7 +2635,7 @@ function doFinish() {
   if (state !== 'playing') return;
   state = 'exiting'; stateTimer = 0;
   redWash.visible = false;
-  if (L.name === 'void') sfx.heartbeat(1); else sfx.win();
+  if (L.name === 'void') sfx.heartbeat(1); else if (L.name !== 'field') sfx.win();
   if (L.next === 'end') say(['you woke up.', '...didn\'t you?'], 8);
   else if (L.name === 'tunnel') say([], 1);
   else if (L.name === 'void') say([], 1);
