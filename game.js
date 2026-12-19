@@ -1198,17 +1198,17 @@ function buildPlainLevel() {
     w.rotation.y = ang;
     root.add(w);
   }
-  // Darren's cloud pictures (cut out to PNGs) on the walls: spread out, only two per wall
+  // Darren's cloud pictures (cut out to PNGs) on the walls: spread out, three per wall (he asked for a few more)
   const cloudTex = [1, 2, 3, 4].map((n) => { const t = photo(`plain_cloud${n}.png`); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; });
   const cloudAspect = [592 / 286, 570 / 376, 384 / 152, 570 / 272];
   let ci = Math.floor(rand() * 4);
   for (let k = 0; k < 4; k++) {
     const ang = k * Math.PI / 2;
-    for (let j = 0; j < 2; j++) {
+    for (let j = 0; j < 3; j++) {
       const n = ci++ % 4;
       const w = 8 + rand() * 4, h = w / cloudAspect[n];
-      const along = (j === 0 ? -1 : 1) * (8 + rand() * 12);          // one each side of the wall's middle
-      const y = 7.5 + rand() * 5 + (j ^ (k & 1)) * 1.5;
+      const along = (j - 1) * 18 + (rand() - 0.5) * 6;                 // left, middle and right of the wall
+      const y = 7.5 + rand() * 5 + ((j + k) % 2) * 1.5;
       const c = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
         new THREE.MeshBasicMaterial({ map: cloudTex[n], transparent: true, depthWrite: false, fog: false }));
       const inX = -Math.sin(ang), inZ = -Math.cos(ang);                // wall position direction
@@ -2726,7 +2726,7 @@ deskBtn.addEventListener('click', () => startDesktop(true));
 
 // test hooks (used by the automated check; harmless in play)
 window.__game = { THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
-  stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, getState: () => state, redWash, fade,
+  stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; },
   get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);
