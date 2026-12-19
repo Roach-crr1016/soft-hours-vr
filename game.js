@@ -1079,11 +1079,22 @@ function buildVoid() {
     }
   };
   // whispers: quiet at the start, louder and closer the nearer you get to the door
+  // ...until you're nearly at the door: then a bloodcurdling scream from the doorway, and the whispers stop dead
+  let screamed = false;
   L.whisper = () => {
     camera.getWorldPosition(_vh);
+    if (!screamed && _vh.distanceTo(L.exitPoint) < 4.5) {
+      screamed = true;
+      sfx.bloodScream(L.exitPoint);
+      for (const h of hands) haptic(h, 1, 1200);
+      glow.material.color.setRGB(1.6, 0.5, 0.5);                    // the light flares red for a moment
+      setTimeout(() => glow.material.color.set(0xffffff), 900);
+    }
+    if (screamed) return 0;
     const t = clamp(1 - (_vh.z - zFar) / pathLen, 0, 1);
     return 0.06 + 0.94 * Math.pow(t, 1.6);
   };
+  L.screamed = () => screamed;
 
   L.exitPoint = new THREE.Vector3(lx, 1.1, dz0 + 0.1);
   L.exitAlways = true;
@@ -1837,7 +1848,7 @@ const sfx = (() => {
       const now = ctx.currentTime;
       const VOWELS = [[700, 1200], [400, 2200], [300, 900], [550, 1800], [350, 2600], [600, 1000]];
       for (const v of whisperVoices) {
-        v.vol.gain.setTargetAtTime(level > 0.01 ? level * 1.6 : 0, now, 0.3);
+        v.vol.gain.setTargetAtTime(level > 0.01 ? level * 1.6 : 0, now, level > 0.01 ? 0.3 : 0.04);
         if (level <= 0.01 || now < v.next - 0.05) continue;
         // a new phrase from somewhere around you (closer when it's louder)
         if (head) {
@@ -1902,6 +1913,52 @@ const sfx = (() => {
         o.connect(g); o.start(t); o.stop(t + 1.7);
       });
       burst(t, 1.4, 3000, 0.5, g, 0.4);
+    },
+    // a long, ragged, human-sounding shriek (the black room's door). Three detuned buzzy voices sweep up into a
+    // trembling high note, roughened, distorted and pushed through scream-like vowel formants, then crack and die.
+    bloodScream(pos) {
+      if (!ctx) return;
+      const t = ctx.currentTime, D = 2.9;
+      const out = ctx.createGain();
+      out.gain.setValueAtTime(0.0001, t);
+      out.gain.exponentialRampToValueAtTime(0.9, t + 0.12);
+      out.gain.setValueAtTime(0.9, t + D - 0.7);
+      out.gain.exponentialRampToValueAtTime(0.0001, t + D);
+      const pan = panner(); pan.refDistance = 2.5;
+      if (pos) setPos(pan, pos);
+      out.connect(pan); pan.connect(master); out.connect(wet);
+      // vowel formants ("aaee") that slide a little as the mouth opens
+      const formants = [[1050, 1350, 5], [2300, 2900, 7], [3500, 3700, 9]].map(([a, b, q]) => {
+        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q;
+        f.frequency.setValueAtTime(a, t); f.frequency.linearRampToValueAtTime(b, t + 0.5);
+        f.connect(out); return f;
+      });
+      const shaper = ctx.createWaveShaper();
+      const curve = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(x * 4); }
+      shaper.curve = curve;
+      const rough = ctx.createGain(); rough.gain.value = 0.6;            // throat roughness: fast wobble in loudness
+      const am = ctx.createOscillator(); am.frequency.value = 62;
+      const amDepth = ctx.createGain(); amDepth.gain.value = 0.4;
+      am.connect(amDepth); amDepth.connect(rough.gain);
+      rough.connect(shaper);
+      formants.forEach((f) => shaper.connect(f));
+      const vib = ctx.createOscillator(); vib.frequency.value = 7;         // shaky vibrato
+      const vibDepth = ctx.createGain(); vibDepth.gain.value = 35;
+      vib.connect(vibDepth);
+      [1, 1.012, 0.991].forEach((k) => {
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        const f = o.frequency;
+        f.setValueAtTime(380 * k, t);
+        f.exponentialRampToValueAtTime(980 * k, t + 0.28);               // the leap up
+        f.linearRampToValueAtTime(1040 * k, t + 1.6);
+        f.exponentialRampToValueAtTime(1250 * k, t + 1.75);              // voice cracks higher
+        f.exponentialRampToValueAtTime(700 * k, t + D);                  // and falls apart
+        vibDepth.connect(f);
+        o.connect(rough); o.start(t); o.stop(t + D + 0.05);
+      });
+      am.start(t); vib.start(t); am.stop(t + D + 0.05); vib.stop(t + D + 0.05);
+      burst(t, D * 0.9, 4200, 0.35, out, 0.6);                          // breath and rasp
     },
     win() {
       if (!ctx) return;
