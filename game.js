@@ -1328,10 +1328,10 @@ function buildPlainLevel() {
     }
     // the lower side wing with its red roof and the red porch roof in front of it
     box(HW / 2 + WING / 2, -2, -HD / 2 + WD / 2, WING, WWH + 2, WD, outside);
-    const wr = new THREE.Mesh(new THREE.BoxGeometry(WING + 0.5, 0.16, WD + 0.5), redRoof);
-    wr.position.set(HW / 2 + WING / 2, WWH + 0.35, -HD / 2 + WD / 2); wr.rotation.x = 0.18; g.add(wr);
-    const porch = new THREE.Mesh(new THREE.BoxGeometry(WING, 0.12, HD - WD + 0.2), redRoof);
-    porch.position.set(HW / 2 + WING / 2, 2.6, -HD / 2 + WD + (HD - WD) / 2); porch.rotation.x = 0.15; g.add(porch);
+    const wr = new THREE.Mesh(new THREE.BoxGeometry(WING + 0.25, 0.16, WD + 0.5), redRoof);
+    wr.position.set(HW / 2 + WING / 2 + 0.25, WWH + 0.35, -HD / 2 + WD / 2); wr.rotation.x = 0.18; g.add(wr);
+    const porch = new THREE.Mesh(new THREE.BoxGeometry(WING - 0.1, 0.12, HD - WD + 0.2), redRoof);
+    porch.position.set(HW / 2 + WING / 2 + 0.1, 2.6, -HD / 2 + WD + (HD - WD) / 2); porch.rotation.x = 0.15; g.add(porch);
     for (const px of [HW / 2 + 0.3, HW / 2 + WING - 0.2]) box(px, 0, HD / 2 - 0.2, 0.14, 2.6, 0.14, trimM);
     // dark windows like the picture: two up and two down on the gable end, more down the sides
     const win = (x, y, z, ry) => {
@@ -1350,8 +1350,10 @@ function buildPlainLevel() {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, WH, d), inside); m.position.set(x, WH / 2, z); g.add(m);
     }
     // the eye on the back wall
-    const eyeP = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: EYE_TEX, transparent: true, alphaTest: 0.05, fog: false }));
-    eyeP.position.set(0, 1.25, -HD / 2 + TK + 0.03);
+    // Darren: much bigger, and the same grey eye as level 5's sky (assets/field_eye.png), nearly filling the wall
+    const houseEyeTex = photo('field_eye.png'); houseEyeTex.wrapS = houseEyeTex.wrapT = THREE.ClampToEdgeWrapping;
+    const eyeP = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6 * 440 / 648), new THREE.MeshBasicMaterial({ map: houseEyeTex, transparent: true, alphaTest: 0.05, fog: false }));
+    eyeP.position.set(0, 2.4, -HD / 2 + TK + 0.03);
     g.add(eyeP);
     g.updateMatrixWorld(true);
     for (const m of parts) colliders.push(new THREE.Box3().setFromObject(m));
