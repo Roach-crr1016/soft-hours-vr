@@ -1480,9 +1480,61 @@ function buildFieldLevel() {
   ground.position.z = HOUSE_Z / 2;
   root.add(ground);
   colliders.push(new THREE.Box3(new THREE.Vector3(-SIZE / 2, -1, HOUSE_Z / 2 - SIZE / 2), new THREE.Vector3(SIZE / 2, 0, HOUSE_Z / 2 + SIZE / 2)));
-  // invisible walls far out in the haze so you can't wander off the edge of the world
-  const E = 200;
-  for (const [x0, z0, x1, z1] of [[-E, HOUSE_Z - 60, E, HOUSE_Z - 59], [-E, 60, E, 61], [-E - 1, HOUSE_Z - 60, -E, 61], [E, HOUSE_Z - 60, E + 1, 61]]) {
+  // the crop rows themselves (Darren 2026-12-19: "make the light green bushes taller and more bush like"):
+  // each leafy stripe of the ground gets a line of round, lumpy bushes about head high on a monkey, so you
+  // walk down the dark furrows between them towards the house. All rows are one merged mesh (one draw call).
+  const BUSH_X = 46, BZ0 = 22, BZ1 = HOUSE_Z + 12;
+  {
+    const leaf = canvasTex(256, (g, s) => {
+      g.fillStyle = '#e4f4d4'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 1800; i++) {
+        const x = Math.random() * s, y = Math.random() * s, r = 4 + Math.random() * 9;
+        g.fillStyle = ['#ffffff', '#cfe8b8', '#b4d69a', '#f2fbe8', '#9cc47e', '#e0f2cc'][i % 6];
+        g.beginPath(); g.ellipse(x, y, r, r * 0.6, Math.random() * 3, 0, 7); g.fill();
+      }
+    });
+    const P = 5, SEG = 0.3;                         // profile points round each bush, length of a slice
+    const pos = [], col = [], uv = [], idx = [];
+    const dark = new THREE.Color(0x3c7426), light = new THREE.Color(0xa8ee6a), c = new THREE.Color();
+    const k0 = Math.ceil((-BUSH_X + 450) / 1.1 - 0.637), k1 = Math.floor((BUSH_X + 450) / 1.1 - 0.637);
+    for (let k = k0; k <= k1; k++) {
+      const xc = 1.1 * (k + 0.637) - 450;            // centre of the ground texture's leafy stripe
+      let z = BZ0, clumpStart = z, clumpLen = 0.9 + Math.random() * 0.7, Hc = 0.45 + Math.random() * 0.22, Wc = 0.36 + Math.random() * 0.06, tint = Math.random();
+      let first = true;
+      while (z > BZ1) {
+        let t = (clumpStart - z) / clumpLen;
+        if (t >= 1) { clumpStart -= clumpLen; clumpLen = 0.9 + Math.random() * 0.7; Hc = 0.45 + Math.random() * 0.22; Wc = 0.36 + Math.random() * 0.06; tint = Math.random(); t = (clumpStart - z) / clumpLen; }
+        const sh = Math.pow(Math.sin(Math.PI * t), 0.75);
+        const h = Hc * (0.2 + 0.8 * sh), w = Wc * (0.45 + 0.55 * sh);
+        const base = pos.length / 3;
+        for (let j = 0; j < P; j++) {
+          const a = Math.PI * j / (P - 1), n = 1 + (Math.random() - 0.5) * 0.18;
+          const y = j === 0 || j === P - 1 ? -0.02 : Math.sin(a) * h * n;
+          pos.push(xc + Math.cos(a) * w * n, y, z + (Math.random() - 0.5) * 0.08);
+          c.copy(dark).lerp(light, Math.min(1, Math.max(0, y / h)) * (0.7 + 0.3 * tint));
+          col.push(c.r, c.g, c.b);
+          uv.push(j / (P - 1), z / 1.2);
+        }
+        if (!first) for (let j = 0; j < P - 1; j++) {
+          const a = base - P + j, b = base + j;
+          idx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+        first = false;
+        z -= SEG;
+      }
+    }
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    bg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    bg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    bg.setIndex(idx); bg.computeVertexNormals();
+    const bushes = new THREE.Mesh(bg, new THREE.MeshLambertMaterial({ map: leaf, vertexColors: true, side: THREE.DoubleSide }));
+    bushes.frustumCulled = false;
+    root.add(bushes);
+  }
+  // invisible walls round the bushy part so you stay among the rows
+  const E = BUSH_X + 1;
+  for (const [x0, z0, x1, z1] of [[-E, HOUSE_Z - 60, E, HOUSE_Z - 59], [-E, BZ0, E, BZ0 + 1], [-E - 1, HOUSE_Z - 60, -E, BZ0 + 1], [E, HOUSE_Z - 60, E + 1, BZ0 + 1]]) {
     colliders.push(new THREE.Box3(new THREE.Vector3(x0, -1, z0), new THREE.Vector3(x1, 40, z1)));
   }
   // the house: white walls, a red gable roof, a dark door facing you
