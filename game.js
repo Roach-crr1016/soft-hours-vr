@@ -974,7 +974,7 @@ function buildVoid() {
   const root = new THREE.Group();
   buildRoot = root;
   const L = { name: 'void', root, monster: null, uniques: [], uniqueBoxes: [], memories: [] };
-  const W = 0.8, TH = 0.25;                         // walkway: 0.8 m wide (two squares), 25 cm thick
+  const W = 1.2, TH = 0.25;                         // walkway: 1.2 m wide (three squares), 25 cm thick
   const checker = canvasTex(64, (g) => {
     g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, 64, 64);
     g.fillStyle = '#111111'; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
@@ -990,9 +990,9 @@ function buildVoid() {
     root.add(m);
     colliders.push(new THREE.Box3().setFromCenterAndSize(m.position, new THREE.Vector3(w, TH, d)));
   };
-  // the route: straight runs joined by right-angle turns. [direction, length in metres]
+  // the route: one long straight run (Darren asked for it straight). [direction, length in metres]
   const dirs = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] };
-  const route = [['N', 10], ['W', 6], ['N', 8], ['E', 10], ['N', 6], ['E', 4], ['N', 12], ['W', 7], ['N', 9]];
+  const route = [['N', 45]];
   let x = 0, z = 0.6;
   for (const [d, len] of route) {
     const [dx, dz] = dirs[d];
@@ -1037,6 +1037,53 @@ function buildVoid() {
   const doorLight = new THREE.PointLight(0xfff4dc, 4, 14, 1.4);
   doorLight.position.set(lx, 1.3, dz0 + 0.9);
   root.add(doorLight);
+
+  // floating eyes (the red-rimmed eye from the tunnel) hanging in the dark on both sides of the walkway.
+  // There are only a few near the start and more and more towards the door; they all turn to stare at you,
+  // and a handful wake up as you pass and drift along after you.
+  const fEyeTex = photo('tunnel_eye.png');
+  fEyeTex.wrapS = fEyeTex.wrapT = THREE.ClampToEdgeWrapping;
+  const fEyeMat = new THREE.MeshBasicMaterial({ map: fEyeTex, transparent: true, alphaTest: 0.05, depthWrite: false, side: THREE.DoubleSide });
+  const fEyeGeo = new THREE.PlaneGeometry(1, 250 / 436);
+  const zFar = dz0 + 1.5, pathLen = 0.6 - zFar;
+  const floaters = [];
+  for (let i = 0; i < 70; i++) {
+    const t = Math.sqrt(rand());                          // bunched up towards the door
+    const side = rand() < 0.5 ? -1 : 1;
+    const e = new THREE.Mesh(fEyeGeo, fEyeMat);
+    const w = 0.3 + rand() * 0.5 + t * 0.4;
+    e.scale.set(rand() < 0.5 ? -w : w, w, 1);
+    const home = new THREE.Vector3(lx + side * (W / 2 + 1.2 + rand() * 6), -1.5 + rand() * 4.5, 0.6 - 4 - t * (pathLen - 4));
+    e.position.copy(home);
+    root.add(e);
+    floaters.push({ mesh: e, home, phase: rand() * 10, follow: i % 9 === 0, awake: false, vel: new THREE.Vector3(),
+      off: new THREE.Vector3((rand() < 0.5 ? -1 : 1) * (1.4 + rand()), 0.3 + rand() * 1.0, 1 + rand() * 2) });
+  }
+  const _vh = new THREE.Vector3(), _vt = new THREE.Vector3();
+  L.update = (dt, time) => {
+    camera.getWorldPosition(_vh);
+    for (const f of floaters) {
+      const p = f.mesh.position;
+      if (f.follow && !f.awake && Math.abs(_vh.z - f.home.z) < 4) f.awake = true;
+      if (f.awake) {
+        _vt.copy(_vh).add(f.off);
+        _vt.y += Math.sin(time * 1.2 + f.phase) * 0.2;
+        f.vel.subVectors(_vt, p);
+        const d = f.vel.length(), max = 1.8 * dt;
+        if (d > max) f.vel.multiplyScalar(max / d);
+        p.add(f.vel);
+      } else {
+        p.set(f.home.x + Math.sin(time * 0.4 + f.phase) * 0.3, f.home.y + Math.sin(time * 0.9 + f.phase) * 0.25, f.home.z);
+      }
+      f.mesh.lookAt(_vh);
+    }
+  };
+  // whispers: quiet at the start, louder and closer the nearer you get to the door
+  L.whisper = () => {
+    camera.getWorldPosition(_vh);
+    const t = clamp(1 - (_vh.z - zFar) / pathLen, 0, 1);
+    return 0.06 + 0.94 * Math.pow(t, 1.6);
+  };
 
   L.exitPoint = new THREE.Vector3(lx, 1.1, dz0 + 0.1);
   L.exitAlways = true;
@@ -1648,7 +1695,7 @@ function stepTurn() {
 
 // ---------------------------------------------------------------- audio (all synthesised, no files)
 const sfx = (() => {
-  let ctx = null, master, wet, musicPanner, stepPanner, noiseBuf, staticGain, droneGain, hissGain = null, hissPanner;
+  let ctx = null, master, wet, musicPanner, stepPanner, noiseBuf, staticGain, droneGain, hissGain = null, hissPanner, whisperVoices = null;
   let nextNote = 0, noteIdx = 0;
   // an original little lullaby in semitones from A5; null = rest
   const tune = [0, 7, 12, 7, 9, 7, 4, null, 2, 4, 7, 4, 2, 0, null, null,
@@ -1762,6 +1809,58 @@ const sfx = (() => {
       }
       if (pos) setPos(hissPanner, pos);
       hissGain.gain.setTargetAtTime(pos ? 0.05 + level * 0.25 : 0, ctx.currentTime, 0.2);
+    },
+    // whispering voices: noise shaped by two moving formant filters into breathy syllables, in short
+    // phrases from random spots around your head. level 0 = silent, 1 = loud and close.
+    whisper(level, head) {
+      if (!ctx) return;
+      if (!whisperVoices) {
+        whisperVoices = [];
+        for (let i = 0; i < 4; i++) {
+          const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+          src.playbackRate.value = 0.9 + Math.random() * 0.2;
+          const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.Q.value = 6;
+          const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.Q.value = 9;
+          const sh = ctx.createBiquadFilter(); sh.type = 'highpass'; sh.frequency.value = 3800;
+          const mix = ctx.createGain(); mix.gain.value = 1;
+          const env = ctx.createGain(); env.gain.value = 0;        // syllables
+          const shEnv = ctx.createGain(); shEnv.gain.value = 0;    // 's' and 'sh' sounds
+          const vol = ctx.createGain(); vol.gain.value = 0;        // overall loudness (distance to the door)
+          const pan = panner(); pan.refDistance = 0.6;
+          src.connect(f1); src.connect(f2); f1.connect(mix); f2.connect(mix); mix.connect(env);
+          src.connect(sh); sh.connect(shEnv);
+          env.connect(vol); shEnv.connect(vol); vol.connect(pan); pan.connect(master); vol.connect(wet);
+          src.start(ctx.currentTime + Math.random());
+          whisperVoices.push({ f1, f2, env, shEnv, vol, pan, next: ctx.currentTime + Math.random() * 2 });
+        }
+      }
+      const now = ctx.currentTime;
+      const VOWELS = [[700, 1200], [400, 2200], [300, 900], [550, 1800], [350, 2600], [600, 1000]];
+      for (const v of whisperVoices) {
+        v.vol.gain.setTargetAtTime(level > 0.01 ? level * 1.6 : 0, now, 0.3);
+        if (level <= 0.01 || now < v.next - 0.05) continue;
+        // a new phrase from somewhere around you (closer when it's louder)
+        if (head) {
+          const a = Math.random() * Math.PI * 2, r = 3.5 - level * 2.6;
+          setPos(v.pan, { x: head.x + Math.cos(a) * r, y: head.y + (Math.random() - 0.4) * 0.8, z: head.z + Math.sin(a) * r });
+        }
+        let t = Math.max(now, v.next);
+        const n = 3 + ((Math.random() * 6) | 0);
+        for (let k = 0; k < n; k++) {
+          const [a1, a2] = VOWELS[(Math.random() * VOWELS.length) | 0];
+          const len = 0.07 + Math.random() * 0.16;
+          v.f1.frequency.setTargetAtTime(a1 * (0.9 + Math.random() * 0.25), t, 0.02);
+          v.f2.frequency.setTargetAtTime(a2 * (0.9 + Math.random() * 0.25), t, 0.02);
+          if (Math.random() < 0.3) {                             // a hissed consonant first
+            v.shEnv.gain.setTargetAtTime(0.35, t, 0.01); v.shEnv.gain.setTargetAtTime(0, t + 0.06, 0.02);
+            t += 0.07;
+          }
+          v.env.gain.setTargetAtTime(0.9, t, 0.015);
+          v.env.gain.setTargetAtTime(0, t + len, 0.03);
+          t += len + 0.03 + Math.random() * 0.06;
+        }
+        v.next = t + 0.4 + Math.random() * (2.2 - level * 1.5);   // shorter pauses as it gets louder
+      }
     },
     step(pos) {
       if (!ctx) return;
@@ -2035,6 +2134,7 @@ function loop() {
     hemi.intensity = L.hemiBase * (1 - threat * 0.35 * (Math.random() < threat * 0.3 ? 1 : 0.3));
     sfx.threat(threat, M ? M.seen : false);
     sfx.hiss(M === stalker ? _wHead : null, threat);
+    sfx.whisper(L.whisper ? L.whisper() : 0, _head);
     const nm = nearestMemory(_head);
     sfx.music(nm ? nm.group.position : (L.exitAlways || found === T.memories ? L.exitPoint : null), threat);
     heartTimer -= dt;
