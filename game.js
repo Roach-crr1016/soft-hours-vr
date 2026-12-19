@@ -1159,7 +1159,7 @@ function buildVoid() {
 // ================================================================ LEVEL 4: the grassy plain
 // Darren (2026-12-19): level 4 is a grass plain on a hill, closed in by flat baby-blue walls and roof
 // (the blue he picked from the roof of the earlier version). Gameplay kept from the old pool maze (my choice):
-// find the 5 music boxes while the watcher creeps up when unseen, then walk into a black doorway on the hilltop.
+// the watcher creeps up when unseen while you climb to the black doorway on the hilltop (music boxes removed per Darren).
 const PLAIN_BLUE = 0x6f8096;
 const HALF = 30;                 // the plain is 60 m x 60 m inside its walls
 const PW_H = 16;                 // wall / roof height (the hilltop is ~5 m up)
@@ -1223,21 +1223,14 @@ function buildPlainLevel() {
   L.exitGlow = glow.material;
   L.exitMaxOpacity = 0.55;
 
-  // five music boxes floating over the grass, spread out and away from the start
   L.start = new THREE.Vector3(0, plainHeight(0, HALF - 4), HALF - 4);
   L.startYaw = 0;            // facing up the hill to the black doorway
-  const spots = [];
-  for (let tries = 0; spots.length < T.memories && tries < 500; tries++) {
-    const v = new THREE.Vector3((rand() * 2 - 1) * (HALF - 5), 0, (rand() * 2 - 1) * (HALF - 5));
-    v.y = plainHeight(v.x, v.z) + 0.7;
-    if (Math.hypot(v.x - L.start.x, v.z - L.start.z) < 12 || Math.hypot(v.x, v.z - dz) < 5) continue;
-    if (spots.some((o) => o.distanceTo(v) < 12)) continue;
-    spots.push(v);
-  }
-  spots.forEach((v) => L.memories.push(makeMemory(v)));
-
-  L.intro = ['find the 5 music boxes. listen for them.', 'it only moves when you are not looking.'];
-  L.exitText = ['the black door is open.', 'it is faster now.'];
+  // Darren (2026-12-19): no music boxes here; the hilltop doorway is open from the start, and no music-box tune plays
+  L.exitAlways = true;
+  L.noMusic = true;
+  L.hudText = '';
+  L.intro = ['climb the hill.', 'it only moves when you are not looking.'];
+  L.exitText = [];
   L.wrap = () => {};
   L.placeMonsterFar = (minDist) => {
     camera.getWorldPosition(_head);
@@ -2219,7 +2212,7 @@ function loop() {
     sfx.hiss(M === stalker ? _wHead : null, threat);
     sfx.whisper(L.whisper ? L.whisper() : 0, _head);
     const nm = nearestMemory(_head);
-    sfx.music(nm ? nm.group.position : (L.exitAlways || found === T.memories ? L.exitPoint : null), threat);
+    sfx.music(L.noMusic ? null : nm ? nm.group.position : (L.exitAlways || found === T.memories ? L.exitPoint : null), threat);
     heartTimer -= dt;
     if (threat > 0.25 && heartTimer <= 0) { sfx.heartbeat(threat * 0.6); heartTimer = 1.1 - threat * 0.6; }
   } else if (state === 'caught') {
