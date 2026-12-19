@@ -1079,13 +1079,36 @@ function buildVoid() {
     }
   };
   // whispers: quiet at the start, louder and closer the nearer you get to the door
-  // ...until you're nearly at the door: then a bloodcurdling scream from the doorway, and the whispers stop dead
+  // the GIANT EYE: hidden until the scream, then it opens in the dark behind the start of the walkway,
+  // about 30 m across, and keeps staring at you (drawn unlit and without fog so you see it from the door)
+  const gTex = photo('angel_eye.png');
+  gTex.wrapS = gTex.wrapT = THREE.ClampToEdgeWrapping;
+  const giant = new THREE.Mesh(new THREE.PlaneGeometry(30, 30 * 314 / 637),
+    new THREE.MeshBasicMaterial({ map: gTex, transparent: true, opacity: 0, alphaTest: 0.02, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+  giant.position.set(lx, 4.5, 0.6 + 12);
+  giant.visible = false;
+  root.add(giant);
+  let giantT = -1;
+  const baseUpdate = L.update;
+  L.update = (dt, time) => {
+    baseUpdate(dt, time);
+    if (giantT < 0) return;
+    giantT += dt;
+    giant.material.opacity = Math.min(1, giantT / 0.6);
+    giant.scale.y = Math.min(1, 0.05 + giantT / 0.5);               // it opens like an eyelid
+    camera.getWorldPosition(_vt);
+    giant.lookAt(_vt);
+  };
+  L.showGiant = () => { giant.visible = true; giantT = 0; };
+
+  // ...until you're nearly at the door: then a bloodcurdling scream from the doorway, the giant eye opens, and the whispers stop dead
   let screamed = false;
   L.whisper = () => {
     camera.getWorldPosition(_vh);
     if (!screamed && _vh.distanceTo(L.exitPoint) < 4.5) {
       screamed = true;
       sfx.bloodScream(L.exitPoint);
+      L.showGiant();
       for (const h of hands) haptic(h, 1, 1200);
       glow.material.color.setRGB(1.6, 0.5, 0.5);                    // the light flares red for a moment
       setTimeout(() => glow.material.color.set(0xffffff), 900);
