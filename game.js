@@ -1166,22 +1166,25 @@ const staticMat = new THREE.ShaderMaterial({
 const stalker = (() => {
   const g = new THREE.Group();
   const add = (geo, x, y, z) => { const m = new THREE.Mesh(geo, staticMat); m.position.set(x, y, z); g.add(m); return m; };
-  add(new THREE.CylinderGeometry(0.06, 0.045, 1.0, 8), -0.11, 0.5, 0);
-  add(new THREE.CylinderGeometry(0.06, 0.045, 1.0, 8), 0.11, 0.5, 0);
-  add(new THREE.CapsuleGeometry(0.2, 0.75, 6, 12), 0, 1.45, 0).scale.set(1, 1, 0.7);   // armless torso
-  add(new THREE.CylinderGeometry(0.05, 0.06, 0.25, 8), 0, 2.0, 0);
-  const head = add(new THREE.SphereGeometry(0.2, 16, 12), 0, 2.27, 0);
-  head.scale.set(0.92, 1.15, 0.95);
+  // blocky, like it was built out of boxes (Darren, 2026-12-19): square legs, slab torso, cube head
+  const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  add(B(0.13, 1.0, 0.13), -0.11, 0.5, 0);                 // legs
+  add(B(0.13, 1.0, 0.13), 0.11, 0.5, 0);
+  add(B(0.38, 0.16, 0.22), 0, 1.06, 0);                    // hips
+  add(B(0.42, 0.78, 0.26), 0, 1.5, 0);                     // armless torso
+  add(B(0.5, 0.12, 0.28), 0, 1.92, 0);                     // square shoulders with nothing hanging off them
+  add(B(0.11, 0.2, 0.11), 0, 2.06, 0);                     // neck
+  add(B(0.38, 0.42, 0.36), 0, 2.37, 0);                    // cube head
   const eyeMat = new THREE.MeshBasicMaterial({ map: eyeTex(), transparent: true, alphaTest: 0.05, fog: false });
-  for (const x of [-0.064, 0.064]) {
+  for (const x of [-0.085, 0.085]) {
     const e = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.15), eyeMat);
-    e.position.set(x * 1.1, 2.3, 0.225);
-    e.rotation.y = x * 2.5; e.renderOrder = 2;
+    e.position.set(x, 2.41, 0.183);                        // flat on the front of the cube
+    e.renderOrder = 2;
     g.add(e);
   }
   g.visible = false;
   scene.add(g);
-  return { group: g, headY: 2.2, scareY: 2.15, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99 };
+  return { group: g, headY: 2.3, scareY: 2.25, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99 };
 })();
 
 let L = null; // current level
