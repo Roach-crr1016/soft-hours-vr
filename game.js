@@ -1568,13 +1568,21 @@ function buildFieldLevel() {
   // Darren (2026-12-19): every sky eye is as big as the huge one overhead (120 m wide, 140 m away) and none of
   // them overlap. Their spots on the sky dome are picked once, spread out (the first one straight overhead,
   // looking down), and they stay put round you as you move.
-  const EYE_R = 140, EYE_W = 120, EYE_SEP = 2 * Math.atan(EYE_W / 2 / EYE_R) * 1.05;   // min angle between two eyes
+  // Darren then asked for them small enough to fit about 15: one straight overhead, a ring of 6 higher up and a
+  // ring of 8 lower down, the rings staggered so no two touch.
+  const EYE_R = 140, EYE_W = 2 * EYE_R * Math.tan(THREE.MathUtils.degToRad(18));   // each eye ~36° across (~91 m)
   const eyeDirs = [new THREE.Vector3(0, 1, 0)];
-  for (let tries = 0; tries < 4000 && eyeDirs.length < 40; tries++) {
-    const a = Math.random() * Math.PI * 2, el = 0.2 + Math.random() * (Math.PI / 2 - 0.2);
-    const d = new THREE.Vector3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el));
-    if (eyeDirs.every((o) => o.angleTo(d) > EYE_SEP)) eyeDirs.push(d);
-  }
+  const ring = (n, elDeg, off) => {
+    const el = THREE.MathUtils.degToRad(elDeg);
+    for (let i = 0; i < n; i++) {
+      const a = off + i * Math.PI * 2 / n;
+      eyeDirs.push(new THREE.Vector3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)));
+    }
+  };
+  ring(6, 50, Math.random() * 6.28);
+  ring(8, 18, Math.random() * 6.28);
+  // open them in a shuffled order (overhead first)
+  for (let i = eyeDirs.length - 1; i > 1; i--) { const j = 1 + Math.floor(Math.random() * i); [eyeDirs[i], eyeDirs[j]] = [eyeDirs[j], eyeDirs[i]]; }
   let gone = -1, nextScream = 0, nextLaugh = 0, nextEye = 0, falling = false, fallV = 0;
   const _fp = new THREE.Vector3();
   L.update = (dt) => {
