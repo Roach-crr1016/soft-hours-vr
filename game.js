@@ -1615,7 +1615,7 @@ function buildFieldLevel() {
     }
     for (const e of skyEyes) e.position.copy(_fp).addScaledVector(e.userData.dir, EYE_R);
     for (const e of skyEyes) { if (e.userData.t < 1) { e.userData.t = Math.min(1, e.userData.t + dt * 2); const k = e.userData.t; e.scale.set(EYE_W, EYE_W * 0.68 * k * k, 1); } }
-    if (gone >= 20 && !falling) {
+    if (gone >= 10 && !falling) {      // Darren: 10 s after the house vanishes
       // the floor falls away beneath you into a black pit
       falling = true;
       groundBox.min.y = groundBox.max.y = -9999;
