@@ -1275,7 +1275,64 @@ function buildPlainLevel() {
     props.push(m);
     colliders.push(new THREE.Box3(new THREE.Vector3(x - box[0] / 2, y - 1, z - box[0] / 2), new THREE.Vector3(x + box[0] / 2, y + box[1], z + box[0] / 2)));
   };
-  for (let i = 0; i < 4; i++) { const p = freeSpot(40); if (p) addProp(houseTex, 9, 9 * 414 / 426, p.x, p.z, [5.5, 6.5]); }
+  // ---- the house you can go into (Darren, 2026-12-19): white walls, red roof, a doorway facing the middle of the
+  // map, and one eye on the back wall inside. Look at that eye and the monster gets angry.
+  const eyeHouse = (() => {
+    const p = freeSpot(40) || { x: 40, z: -40 };
+    const HW = 8, HD = 7, WH = 3.2, TK = 0.22, DW = 1.6, DH = 2.3;
+    // door faces the middle of the map (snapped to a side so the walls stay square for collisions)
+    const yaw = Math.abs(p.x) > Math.abs(p.z) ? (p.x > 0 ? -Math.PI / 2 : Math.PI / 2) : (p.z > 0 ? Math.PI : 0);
+    let fy = -Infinity;
+    for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) fy = Math.max(fy, plainHeight(p.x + cx * HW / 2, p.z + cz * HD / 2));
+    fy += 0.05;
+    const g = new THREE.Group();
+    g.position.set(p.x, fy, p.z); g.rotation.y = yaw;
+    root.add(g);
+    const outside = new THREE.MeshLambertMaterial({ color: 0xf3efe6 });
+    const inside = new THREE.MeshLambertMaterial({ color: 0xd9cfb4, side: THREE.DoubleSide });
+    const floorM = new THREE.MeshLambertMaterial({ color: 0x8a6a4a });
+    const roofM = new THREE.MeshLambertMaterial({ color: 0xb8262a });
+    const parts = [];
+    const box = (x, y, z, w, h, d, m) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y + h / 2, z); g.add(mesh); parts.push(mesh); return mesh;
+    };
+    // local frame: door wall at +z (towards the middle after turning), eye wall at -z
+    box(0, -2, 0, HW, 2, HD, floorM);                                           // floor block
+    box(-HW / 2 + TK / 2, -2, 0, TK, WH + 2, HD, outside);                      // side walls
+    box(HW / 2 - TK / 2, -2, 0, TK, WH + 2, HD, outside);
+    box(0, -2, -HD / 2 + TK / 2, HW, WH + 2, TK, outside);                      // back wall
+    const side = (HW - DW) / 2;
+    box(-HW / 2 + side / 2, -2, HD / 2 - TK / 2, side, WH + 2, TK, outside);    // front wall either side of the door
+    box(HW / 2 - side / 2, -2, HD / 2 - TK / 2, side, WH + 2, TK, outside);
+    box(0, DH, HD / 2 - TK / 2, DW, WH - DH, TK, outside);                      // over the door
+    box(0, WH, 0, HW + 0.6, 0.25, HD + 0.6, roofM);                             // flat red roof slab
+    // pale inside lining so the room reads as a room
+    for (const [x, z, w, d] of [[-HW / 2 + TK + 0.01, 0, 0.02, HD - 2 * TK], [HW / 2 - TK - 0.01, 0, 0.02, HD - 2 * TK], [0, -HD / 2 + TK + 0.01, HW - 2 * TK, 0.02]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, WH, d), inside); m.position.set(x, WH / 2, z); g.add(m);
+    }
+    // the eye on the back wall
+    const eyeP = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: EYE_TEX, transparent: true, alphaTest: 0.05, fog: false }));
+    eyeP.position.set(0, 1.25, -HD / 2 + TK + 0.03);
+    g.add(eyeP);
+    g.updateMatrixWorld(true);
+    for (const m of parts) colliders.push(new THREE.Box3().setFromObject(m));
+    const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+    const eyeW = new THREE.Vector3(); eyeP.getWorldPosition(eyeW);
+    spots2.push({ x: p.x, z: p.z });
+    return { group: g, inv, eyeW, HW, HD, TK, WH };
+  })();
+  const _hl = new THREE.Vector3(), _hd = new THREE.Vector3(), _he = new THREE.Vector3();
+  const lookingAtHouseEye = () => {
+    camera.getWorldPosition(_hl);
+    _he.copy(_hl).applyMatrix4(eyeHouse.inv);                     // head in the house's own frame
+    const H = eyeHouse;
+    if (Math.abs(_he.x) > H.HW / 2 - H.TK || Math.abs(_he.z) > H.HD / 2 || _he.y > H.WH || _he.y < -0.5) return false;
+    camera.getWorldDirection(_hd);
+    return _hd.dot(_he.copy(H.eyeW).sub(_hl).normalize()) > Math.cos(THREE.MathUtils.degToRad(22));
+  };
+  L.eyeHouse = eyeHouse;
+  for (let i = 0; i < 3; i++) { const p = freeSpot(40); if (p) addProp(houseTex, 9, 9 * 414 / 426, p.x, p.z, [5.5, 6.5]); }
   for (let i = 0; i < 7; i++) { const p = freeSpot(22); if (p) addProp(lampTex, 6.5 * 240 / 800, 6.5, p.x, p.z, [0.3, 6.2]); }
   const _pc = new THREE.Vector3();
   const faceProps = () => {
@@ -1307,17 +1364,22 @@ function buildPlainLevel() {
   L.exitText = [];
   L.caughtNext = 'neighbourhood';   // caught at any point: jumpscare, then you drop out of the sky into level 1
 
-  // ---- the monster's stages (Darren, 2026-12-19), by time on this level:
-  // 0:00 friendly, stands still · 0:30 a little dimmer, wanders, still friendly ·
-  // 1:30 darker, red eyes, walks at the nearest player, whispering · 2:15 pure black, red eyes, runs at them ·
-  // 3:00 the door rises in the middle; it keeps chasing, faster and faster, screaming, while the screen turns red
-  const STAGE_AT = [30, 90, 135, 180];
-  const stageOf = (t) => (t < STAGE_AT[0] ? 0 : t < STAGE_AT[1] ? 1 : t < STAGE_AT[2] ? 2 : t < STAGE_AT[3] ? 3 : 4);
-  L.stage = () => stageOf(levelTime);
-  L.canCatch = () => L.stage() >= 2;
-  L.friendly = () => L.stage() < 2;
-  // colour (Darren): pink for the first 30 s, then darker and darker until it is black at 2:15
-  const shadeAt = (t) => (t < STAGE_AT[0] ? 1 : clamp(1 - (t - STAGE_AT[0]) / (STAGE_AT[2] - STAGE_AT[0]), 0, 1));
+  // ---- the monster (Darren, redone 2026-12-19): NO timer any more. It stays pink and friendly, wandering about,
+  // until you go into the house and look at the eye on its wall. Then it gets angry: it turns black with red eyes,
+  // screams, runs at the nearest player REALLY fast, your screen turns red and the black door rises in the middle.
+  let angryAt = -1;
+  const angerSince = () => (angryAt < 0 ? -1 : levelTime - angryAt);
+  L.angry = () => angryAt >= 0;
+  const anger = () => {
+    if (angryAt >= 0) return;
+    angryAt = levelTime;
+    screamIn = 0;                                   // it screams straight away
+    for (const h of hands) haptic(h, 1, 800);
+  };
+  L.anger = anger;
+  L.stage = () => (angryAt < 0 ? 1 : 4);
+  L.canCatch = () => angryAt >= 0;
+  L.friendly = () => angryAt < 0;
   let shade = 1, wanderTo = null, screamIn = 2, rose = false, rising = false;
   L.whisper = () => {
     const st = L.stage();
@@ -1325,9 +1387,13 @@ function buildPlainLevel() {
     return clamp(1.1 - watcher.dist / 22, 0.2, 1);
   };
   L.update = (dt) => {
-    const st = L.stage(), lt = levelTime;
-    // colour: eases toward the stage's darkness; red eyes from 1:30
-    shade += (shadeAt(lt) - shade) * Math.min(1, dt * 4);
+    const st = L.stage(), lt = levelTime, as = angerSince();
+    // someone else in the level made it angry: it's angry at everyone here
+    if (angryAt < 0 && net) for (const r of net.remotes.values()) if (r.here && r.ag) anger();
+    // the eye in the house: step inside and look at it
+    if (angryAt < 0 && state === 'playing' && lookingAtHouseEye()) anger();
+    // colour: pink while friendly, black (fast) once angry
+    shade += ((angryAt < 0 ? 1 : 0) - shade) * Math.min(1, dt * (angryAt < 0 ? 4 : 2.5));
     watcher.setShade(shade);
     watcher.redEyes.visible = st >= 2;
     watcher.billboard();
@@ -1335,16 +1401,16 @@ function buildPlainLevel() {
     // 3:00: the door rises out of the grass with a rumble
     if (st === 4 && !rose) {
       if (!rising) { rising = true; slab.visible = true; sfx.heartbeat(1); for (const h of hands) haptic(h, 0.7, 600); say(['the door has come.'], 3, '#c0142a'); }
-      const p = clamp((lt - STAGE_AT[3]) / 4, 0, 1);
+      const p = clamp(as / 4, 0, 1);
       slab.position.set((Math.random() - 0.5) * 0.04 * (1 - p), dy - 1.6 + 2.7 * p, 0);
       if (p >= 1) { rose = true; slab.position.set(0, dy + 1.1, 0); colliders.push(doorBox); L.exitAlways = true; }
     }
     // from 2:15 (Darren), when it turns black and starts running, the screen goes redder and redder: clearly red at
     // once with a red flash, deeper over 60 s, throbbing like a pulse; the walls, roof, sky and grass turn red with
     // it, so it shows even if the overlay didn't (he said it never turned red before)
-    const since = lt - STAGE_AT[2];
-    const redK = st >= 3 && state === 'playing' ? clamp(0.35 + since / 60 * 0.65, 0, 1) : 0;
-    const flash = st >= 3 && since < 1.2 ? (1 - since / 1.2) * 0.5 : 0;
+    const since = as;
+    const redK = since >= 0 && state === 'playing' ? clamp(0.5 + since / 40 * 0.5, 0, 1) : 0;
+    const flash = since >= 0 && since < 1.2 ? (1 - since / 1.2) * 0.5 : 0;
     const red = redK > 0 ? Math.min(0.85, redK * 0.62 * (0.82 + 0.18 * Math.sin(lt * (4 + redK * 4))) + flash) : 0;
     redWash.visible = red > 0.005;
     redWash.material.opacity = red;
@@ -1381,7 +1447,7 @@ function buildPlainLevel() {
       gx = wanderTo.x; gz = wanderTo.y; sp = 0.7;
     } else if (st === 2) sp = 1.6;                                  // walking pace
     else if (st === 3) sp = 3.6;                                    // running
-    else if (st === 4) sp = Math.min(6.5, 3.6 + (lt - STAGE_AT[3]) * 0.05);   // faster and faster
+    else if (st === 4) sp = Math.min(10, 7.5 + angerSince() * 0.04);   // angry: really fast (Darren), and faster still
     const dx = gx - w.position.x, dz = gz - w.position.z, dd = Math.hypot(dx, dz);
     if (st === 0) w.rotation.y = Math.atan2(tx - w.position.x, tz - w.position.z);
     else if (dd > 0.01) w.rotation.y = Math.atan2(dx, dz);
@@ -2577,10 +2643,14 @@ function stepMonster(dt) {
   w.rotation.y = Math.atan2(dx, dz);
 
   if (M.timer > 0) { M.timer -= dt; return; }
-  if (!seenByAny) {
+  // Darren (2026-12-19): after 30 s on level 1 it becomes inescapable: looking at it no longer stops it, and it
+  // comes at you faster than you can get away, faster and faster
+  const relentless = L.name === 'neighbourhood' && levelTime > 30;
+  if (!seenByAny || relentless) {
     let sp = T.watcherSpeed + found * T.watcherSpeedPer + Math.min(levelTime / 60, 2.5) * 0.6;
     // Darren (2026-12-19): it never teleports. When it has fallen far behind it just moves faster (only while unseen).
     if (td > 26) sp *= Math.min(4, 1 + (td - 26) / 12);
+    if (relentless) sp = Math.max(sp, 8 + (levelTime - 30) * 0.15);
     if (td > 0.01) {
       w.position.x += (dx / td) * sp * dt;
       w.position.z += (dz / td) * sp * dt;
@@ -2986,7 +3056,7 @@ class Remote {
     this.here = false;                     // in the same level as us
   }
   take(m) {
-    this.lv = m.lv; this.sees = !!m.s; this.got = true; this.at = performance.now();
+    this.lv = m.lv; this.sees = !!m.s; this.got = true; this.at = performance.now(); this.ag = !!m.ag;
     this.abs.fromArray(m.h); this.q.fromArray(m.q);
     this.hAbs = [m.l ? new THREE.Vector3().fromArray(m.l) : null, m.r ? new THREE.Vector3().fromArray(m.r) : null];
   }
@@ -3145,7 +3215,7 @@ class Net {
     camera.getWorldPosition(_np); camera.getWorldQuaternion(_nq);
     const hand = (h) => h.has && renderer.xr.isPresenting ? arr3(handWorld(h, new THREE.Vector3()).sub(wrapOff)) : 0;
     const pose = { t: 'p', id: 'host', lv: levelName, h: arr3(_np.sub(wrapOff)), q: _nq.toArray().map((x) => +x.toFixed(4)),
-      l: hand(hands[0]), r: hand(hands[1]), s: !!(L.monster && L.monster.seen) };
+      l: hand(hands[0]), r: hand(hands[1]), s: !!(L.monster && L.monster.seen), ag: !!(L.angry && L.angry()) };
     const M = L.monster;
     const mon = M && state === 'playing' && this.ownsMonster()
       ? { t: 'm', lv: levelName, x: +(M.group.position.x - wrapOff.x).toFixed(3), z: +(M.group.position.z - wrapOff.z).toFixed(3), ry: +M.group.rotation.y.toFixed(3) } : null;
@@ -3254,6 +3324,6 @@ deskBtn.addEventListener('click', () => startDesktop(true));
 // test hooks (used by the automated check; harmless in play)
 window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
   stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, stepOwnArms, getState: () => state, redWash, fade,
-  get net() { return net; }, get levelSeed() { return levelSeed; },
+  get net() { return net; }, get levelSeed() { return levelSeed; }, setView: (y, p) => { yaw = y; pitch = p; },
   get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);
