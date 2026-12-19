@@ -960,13 +960,111 @@ function buildTunnel() {
     sun.intensity = 0; sun.castShadow = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
   };
-  L.next = 'pool';
+  L.next = 'void';
   buildRoot = scene;
   return L;
 }
 
 
-// ================================================================ LEVEL 2: the pool maze
+// ================================================================ LEVEL 3: the black room (after the tunnel)
+// A huge black space with nothing in it but a narrow black-and-white checkered walkway hanging in the dark.
+// Follow it (don't fall off) to an open door. Through the door is Darren's photo of a sunny sky over a
+// green hill, and it gives off a soft light onto the end of the path.
+function buildVoid() {
+  const root = new THREE.Group();
+  buildRoot = root;
+  const L = { name: 'void', root, monster: null, uniques: [], uniqueBoxes: [], memories: [] };
+  const W = 0.8, TH = 0.25;                         // walkway: 0.8 m wide (two squares), 25 cm thick
+  const checker = canvasTex(64, (g) => {
+    g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = '#111111'; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
+  });
+  checker.magFilter = THREE.NearestFilter;
+  const pathMat = new THREE.MeshLambertMaterial({ map: checker, emissive: 0xffffff, emissiveMap: checker, emissiveIntensity: 0.18 });
+  const sideMat = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+  const slab = (x, z, w, d, y = 0) => {
+    // top face gets the checker (one 40 cm square per half tile); the sides stay dark
+    const geo = boxGeo(w, TH, d, 0.8);
+    const m = new THREE.Mesh(geo, [sideMat, sideMat, pathMat, sideMat, sideMat, sideMat]);
+    m.position.set(x, y - TH / 2, z);
+    root.add(m);
+    colliders.push(new THREE.Box3().setFromCenterAndSize(m.position, new THREE.Vector3(w, TH, d)));
+  };
+  // the route: straight runs joined by right-angle turns. [direction, length in metres]
+  const dirs = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] };
+  const route = [['N', 10], ['W', 6], ['N', 8], ['E', 10], ['N', 6], ['E', 4], ['N', 12], ['W', 7], ['N', 9]];
+  let x = 0, z = 0.6;
+  for (const [d, len] of route) {
+    const [dx, dz] = dirs[d];
+    const x2 = x + dx * len, z2 = z + dz * len;
+    // each run covers its corner squares too, so the turns have no gaps
+    const w = dx ? len + W : W, dd = dz ? len + W : W;
+    slab((x + x2) / 2, (z + z2) / 2, w, dd);
+    x = x2; z = z2;
+  }
+  // landing at the end, and the door standing on it
+  const lx = x, lz = z - 1.0;
+  slab(lx, lz, 2.4, 2.4);
+  const dz0 = lz - 1.0;                              // the door's plane
+  const frameMat = new THREE.MeshLambertMaterial({ color: 0xe8e4dc });
+  const post = (px, w, h, py) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), frameMat); m.position.set(px, py, dz0); root.add(m); };
+  post(lx - 0.56, 0.1, 2.2, 1.1); post(lx + 0.56, 0.1, 2.2, 1.1); post(lx, 1.22, 0.1, 2.25);
+  // the door itself stands wide open, swung in towards you on its left hinge
+  const doorHinge = new THREE.Group();
+  doorHinge.position.set(lx - 0.5, 1.03, dz0 + 0.02);
+  doorHinge.rotation.y = 1.9;
+  const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.05, 0.05), new THREE.MeshLambertMaterial({ color: 0xdcd6cc }));
+  doorPanel.position.x = 0.5;
+  doorHinge.add(doorPanel);
+  root.add(doorHinge);
+  // inside the doorway: Darren's sky picture, drawn bright and unlit so it seems to glow
+  const skyTex = photo('door_sky.jpg');
+  skyTex.wrapS = skyTex.wrapT = THREE.ClampToEdgeWrapping;
+  const doorway = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 2.05),
+    new THREE.MeshBasicMaterial({ map: skyTex, fog: false, toneMapped: false }));
+  doorway.position.set(lx, 1.03, dz0 - 0.03);
+  root.add(doorway);
+  // a soft halo and a little real light spilling out onto the walkway
+  const halo = canvasTexWH(256, 256, (g) => {
+    const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(255,250,230,0.5)'); gr.addColorStop(0.4, 'rgba(255,248,225,0.18)'); gr.addColorStop(1, 'rgba(255,245,220,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  }, false);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5), new THREE.MeshBasicMaterial({ map: halo, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+  glow.position.set(lx, 1.1, dz0 + 0.05);
+  root.add(glow);
+  const doorLight = new THREE.PointLight(0xfff4dc, 4, 14, 1.4);
+  doorLight.position.set(lx, 1.3, dz0 + 0.9);
+  root.add(doorLight);
+
+  L.exitPoint = new THREE.Vector3(lx, 1.1, dz0 + 0.1);
+  L.exitAlways = true;
+  L.exitGlow = new THREE.MeshBasicMaterial();
+  L.exitMaxOpacity = 0;
+  L.start = new THREE.Vector3(0, 0, 0);
+  L.startYaw = 0;
+  L.intro = ['follow the path.', "don't look down."];
+  L.exitText = [];
+  L.hudText = '';
+  L.tvColour = true;
+  L.wrap = () => {};
+  L.placeMonsterFar = () => {};
+  L.clampMonster = (p) => p;
+  L.env = () => {
+    scene.background = new THREE.Color(0x000000);
+    scene.fog = new THREE.Fog(0x000000, 6, 34);
+    hemi.color.set(0xb8b8c4); hemi.groundColor.set(0x050505);
+    L.hemiBase = 0.45;
+    sun.intensity = 0; sun.castShadow = false;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+  };
+  L.next = 'pool';
+  buildRoot = scene;
+  return L;
+}
+
+// ================================================================ LEVEL 4: the pool maze
 const N = 5, S = 6, HALF = (N * S) / 2;
 const cellCenter = (cx, cz) => new THREE.Vector3(-HALF + (cx + 0.5) * S, 0, -HALF + (cz + 0.5) * S);
 
@@ -1741,7 +1839,7 @@ function loadLevel(name, withSeed) {
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
   if (net) net.sent = false;
-  L = name === 'pool' ? buildPoolLevel() : name === 'tunnel' ? buildTunnel() : buildNeighbourhood();
+  L = name === 'pool' ? buildPoolLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   L.env();
   flashlight.visible = !!L.flashlight;
@@ -1876,6 +1974,7 @@ function doFinish() {
   sfx.win();
   if (L.next === 'end') say(['you woke up.', '...didn\'t you?'], 8);
   else if (L.name === 'tunnel') say([], 1);
+  else if (L.name === 'void') say(['you step into the sky.'], 4);
   else say(['the door opens onto somewhere else.'], 4);
 }
 
@@ -2188,7 +2287,7 @@ class Net {
 
 // ---------------------------------------------------------------- startup
 const params = new URLSearchParams(location.search);
-loadLevel({ 2: 'tunnel', 3: 'pool' }[params.get('level')] || 'neighbourhood');
+loadLevel({ 2: 'tunnel', 3: 'void', 4: 'pool' }[params.get('level')] || 'neighbourhood');
 rig.position.set(L.start.x, 0, L.start.z);
 rig.rotation.y = L.startYaw;
 renderer.setAnimationLoop(loop);

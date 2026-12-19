@@ -4,7 +4,8 @@ A small dreamcore VR horror game. You move only with your hands: put them on the
 
 - **Level 1, the neighbourhood:** an endless suburb at golden hour, with pastel ranch houses, garages, lawns and tall streetlights. (The whole game has old 1930s TV static over it: scan lines, flicker, a rolling band and bursts of snow. The neighbourhood stays in colour; the tunnel is black and white except the red eyes; the pool maze is sepia.) There is no way out. The street wraps forever, and the stalker, a huge red-rimmed black eye flying on big white feathered wings (clean see-through PNG wings cut from his picture, held still and open, no flapping; about a 3.6 m wingspan) with sparkles round it (from Darren's picture; assets/angel_eye.png and angel_wing_l/r.png) (it only moves when you're not looking, and gets faster the longer you last) eventually catches you. Being caught is the only exit.
 - **Level 2, the tunnel:** you wake in a long, pitch-dark concrete underpass with bare concrete walls (the walls and ceiling use the concrete photo Darren supplied, assets/tunnel_wall.jpg), a dirt floor and a sagging cable. No graffiti. Single red-rimmed eyes (assets/tunnel_eye.png, one eye cut out of Darren's picture, half of them mirrored) are stuck on the walls (hundreds, one instanced mesh): only the first few metres are bare, then more and more until the walls, ceiling and end wall by the door are covered. They glow faintly, so they show just past the torch. 16 more eyes float in the air: each wakes as you pass it, then drifts after you (mostly trailing behind and beside you) and always turns to stare at you. The only light is the torch on your head. Nothing hunts you here. At the far end is a wooden door (from the photo Darren supplied, assets/tunnel_door.jpg). Touching it swings it open; blinding white light pours out, fills the screen, and you wake in the next level.
-- **Level 3, the pool maze:** the door leads into a pastel tiled pool maze with a tall smiling figure. Find 5 music boxes, then the door. That ends the game and starts over.
+- **Level 3, the black room:** a huge pitch-black space with only a narrow black-and-white checkered walkway hanging in the dark, winding left and right with no rails. Fall off and you're back at the start. At the end is an open door. Inside it is Darren's photo of a big white cloud over a green hill (assets/door_sky.jpg), glowing and casting a soft light on the end of the path. Walking through it takes you on.
+- **Level 4, the pool maze:** the black room's door leads into a pastel tiled pool maze with a tall smiling figure. Find 5 music boxes, then the door. That ends the game and starts over.
 
 ## Files
 
@@ -48,7 +49,7 @@ Every setting is in the `T` block at the top of `game.js`. The old eye-tunnel pi
 - `watcherSpeed`, `watcherSpeedPer`, `watcherGrace`: how scary the chase is.
 - `memories`: how many music boxes to find.
 
-Add `?seed=123` to the URL to replay the same layout, `?level=2` to start in the tunnel or `?level=3` for the pool maze. `?autostart` jumps straight into desktop mode. `?notv` turns the 1930s TV static off.
+Add `?seed=123` to the URL to replay the same layout, `?level=2` to start in the tunnel or `?level=3` for the black room or `?level=4` for the pool maze. `?autostart` jumps straight into desktop mode. `?notv` turns the 1930s TV static off.
 
 ## Main menu and multiplayer
 
