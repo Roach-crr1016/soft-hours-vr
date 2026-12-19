@@ -60,7 +60,7 @@ scene.add(sun, sun.target);
 
 const rig = new THREE.Group();
 scene.add(rig);
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 200);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 400);   // far enough to see the giant eye down the 200 m path
 camera.position.set(0, 1.0, 0);
 rig.add(camera);
 
@@ -769,7 +769,7 @@ function buildTunnel() {
   const root = new THREE.Group();
   buildRoot = root;
   const L = { name: 'tunnel', root, monster: null, uniques: [], uniqueBoxes: [], memories: [] };
-  const Wd = 2.8, Ht = 2.4, Len = 80, Tk = 0.4;
+  const Wd = 8, Ht = 2.8, Len = 300, Tk = 0.4;      // Darren: a lot wider and super long (was 2.8 m x 80 m)
   // Darren's concrete photo; mirrored repeats hide the seams of a non-tiling photo
   PHOTO.tunnel_wall.wrapS = PHOTO.tunnel_wall.wrapT = PHOTO.tunnel_wall_n.wrapS = PHOTO.tunnel_wall_n.wrapT = THREE.MirroredRepeatWrapping;
   const wallMat = photoMat('tunnel_wall');
@@ -834,7 +834,7 @@ function buildTunnel() {
     z -= 4.5 * Math.pow(1 - t, 1.8) + 0.35;        // spacing shrinks from ~5 m to a third of a metre
   }
   // the end wall around the door is crowded with them
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 420; i++) {
     const w = 0.14 + rand() * 0.28, x = (rand() - 0.5) * (Wd - w), y = 0.25 + rand() * 2.05;
     if (x + w / 2 > -0.15 && x - w / 2 < 0.95 && y < 2.1) continue;            // keep the door itself clear
     addEye(x, y, zEnd + 0.005, w, 0, 0, (rand() - 0.5) * 0.4, false);
@@ -848,11 +848,11 @@ function buildTunnel() {
   // floating eyes: they hang in the dark until you pass, then wake up and follow you down the tunnel,
   // always turned to stare at you. They drift a little slower than you can move, so you can outrun them for a moment.
   const floaters = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 40; i++) {
     const e = new THREE.Mesh(eyeGeo, eyeMat);
     const w = 0.22 + rand() * 0.22;
     e.scale.set(rand() < 0.5 ? -w : w, w, 1);
-    e.position.set((rand() - 0.5) * (Wd - 0.8), 0.7 + rand() * 1.4, z0 - 8 - i * ((Len - 14) / 16) - rand() * 3);
+    e.position.set((rand() - 0.5) * (Wd - 0.8), 0.7 + rand() * 1.4, z0 - 8 - i * ((Len - 14) / 40) - rand() * 3);
     root.add(e);
     floaters.push({ mesh: e, awake: false, ang: rand() * Math.PI * 2, rad: 1.3 + rand() * 1.6, h: (rand() - 0.5) * 0.9,
       spd: 1.4 + rand() * 1.0, phase: rand() * 10, vel: new THREE.Vector3() });
@@ -974,7 +974,7 @@ function buildVoid() {
   const root = new THREE.Group();
   buildRoot = root;
   const L = { name: 'void', root, monster: null, uniques: [], uniqueBoxes: [], memories: [] };
-  const W = 1.2, TH = 0.25;                         // walkway: 1.2 m wide (three squares), 25 cm thick
+  const W = 4.0, TH = 0.25;                         // walkway: 4 m wide (Darren asked for a lot wider), 25 cm thick
   const checker = canvasTex(64, (g) => {
     g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, 64, 64);
     g.fillStyle = '#111111'; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
@@ -990,9 +990,9 @@ function buildVoid() {
     root.add(m);
     colliders.push(new THREE.Box3().setFromCenterAndSize(m.position, new THREE.Vector3(w, TH, d)));
   };
-  // the route: one long straight run (Darren asked for it straight). [direction, length in metres]
+  // the route: one long straight run (Darren asked for it straight, then super long). [direction, length in metres]
   const dirs = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] };
-  const route = [['N', 45]];
+  const route = [['N', 200]];
   let x = 0, z = 0.6;
   for (const [d, len] of route) {
     const [dx, dz] = dirs[d];
@@ -1004,7 +1004,7 @@ function buildVoid() {
   }
   // landing at the end, and the door standing on it
   const lx = x, lz = z - 1.0;
-  slab(lx, lz, 2.4, 2.4);
+  slab(lx, lz, W, 2.4);
   const dz0 = lz - 1.0;                              // the door's plane
   const frameMat = new THREE.MeshLambertMaterial({ color: 0xe8e4dc });
   const post = (px, w, h, py) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), frameMat); m.position.set(px, py, dz0); root.add(m); };
@@ -1047,7 +1047,7 @@ function buildVoid() {
   const fEyeGeo = new THREE.PlaneGeometry(1, 250 / 436);
   const zFar = dz0 + 1.5, pathLen = 0.6 - zFar;
   const floaters = [];
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 240; i++) {
     const t = Math.sqrt(rand());                          // bunched up towards the door
     const side = rand() < 0.5 ? -1 : 1;
     const e = new THREE.Mesh(fEyeGeo, fEyeMat);
@@ -1056,7 +1056,7 @@ function buildVoid() {
     const home = new THREE.Vector3(lx + side * (W / 2 + 1.2 + rand() * 6), -1.5 + rand() * 4.5, 0.6 - 4 - t * (pathLen - 4));
     e.position.copy(home);
     root.add(e);
-    floaters.push({ mesh: e, home, phase: rand() * 10, follow: i % 9 === 0, awake: false, vel: new THREE.Vector3(),
+    floaters.push({ mesh: e, home, phase: rand() * 10, follow: i % 24 === 0, awake: false, vel: new THREE.Vector3(),
       off: new THREE.Vector3((rand() < 0.5 ? -1 : 1) * (1.4 + rand()), 0.3 + rand() * 1.0, 1 + rand() * 2) });
   }
   const _vh = new THREE.Vector3(), _vt = new THREE.Vector3();
@@ -1083,9 +1083,9 @@ function buildVoid() {
   // about 30 m across, and keeps staring at you (drawn unlit and without fog so you see it from the door)
   const gTex = photo('angel_eye.png');
   gTex.wrapS = gTex.wrapT = THREE.ClampToEdgeWrapping;
-  const giant = new THREE.Mesh(new THREE.PlaneGeometry(30, 30 * 314 / 637),
+  const giant = new THREE.Mesh(new THREE.PlaneGeometry(90, 90 * 314 / 637),   // huge: the path is 200 m long now
     new THREE.MeshBasicMaterial({ map: gTex, transparent: true, opacity: 0, alphaTest: 0.02, depthWrite: false, fog: false, side: THREE.DoubleSide }));
-  giant.position.set(lx, 4.5, 0.6 + 12);
+  giant.position.set(lx, 12, 0.6 + 30);
   giant.visible = false;
   root.add(giant);
   let giantT = -1;
