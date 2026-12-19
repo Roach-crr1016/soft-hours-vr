@@ -1279,23 +1279,29 @@ function buildPlainLevel() {
   // map, and one eye on the back wall inside. Look at that eye and the monster gets angry.
   const eyeHouse = (() => {
     const p = freeSpot(40) || { x: 40, z: -40 };
-    const HW = 8, HD = 7, WH = 3.2, TK = 0.22, DW = 1.6, DH = 2.3;
+    // shaped like Darren's picture (2026-12-19): a tall white two-storey farmhouse with a steep pale-grey gable
+    // roof, its gable end (with the door) facing you, and a lower side wing with a red roof and a red porch roof
+    const HW = 5.6, HD = 7.5, WH = 5.6, TK = 0.22, DW = 1.4, DH = 2.3, RH = 3.0;
+    const WING = 4.2, WD = 5.2, WWH = 3.6;
     // door faces the middle of the map (snapped to a side so the walls stay square for collisions)
     const yaw = Math.abs(p.x) > Math.abs(p.z) ? (p.x > 0 ? -Math.PI / 2 : Math.PI / 2) : (p.z > 0 ? Math.PI : 0);
     let fy = -Infinity;
-    for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) fy = Math.max(fy, plainHeight(p.x + cx * HW / 2, p.z + cz * HD / 2));
+    for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [2, 0], [2, 1]]) fy = Math.max(fy, plainHeight(p.x + cx * HW / 2, p.z + cz * HD / 2));
     fy += 0.05;
     const g = new THREE.Group();
     g.position.set(p.x, fy, p.z); g.rotation.y = yaw;
     root.add(g);
-    const outside = new THREE.MeshLambertMaterial({ color: 0xf3efe6 });
+    const outside = new THREE.MeshLambertMaterial({ color: 0xf1efe9 });
     const inside = new THREE.MeshLambertMaterial({ color: 0xd9cfb4, side: THREE.DoubleSide });
     const floorM = new THREE.MeshLambertMaterial({ color: 0x8a6a4a });
-    const roofM = new THREE.MeshLambertMaterial({ color: 0xb8262a });
+    const greyRoof = new THREE.MeshLambertMaterial({ color: 0xc9ccd0, side: THREE.DoubleSide });
+    const redRoof = new THREE.MeshLambertMaterial({ color: 0xb3262b, side: THREE.DoubleSide });
+    const winM = new THREE.MeshBasicMaterial({ color: 0x2b2f36 });
+    const trimM = new THREE.MeshLambertMaterial({ color: 0xffffff });
     const parts = [];
-    const box = (x, y, z, w, h, d, m) => {
+    const box = (x, y, z, w, h, d, m, solid = true) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      mesh.position.set(x, y + h / 2, z); g.add(mesh); parts.push(mesh); return mesh;
+      mesh.position.set(x, y + h / 2, z); g.add(mesh); if (solid) parts.push(mesh); return mesh;
     };
     // local frame: door wall at +z (towards the middle after turning), eye wall at -z
     box(0, -2, 0, HW, 2, HD, floorM);                                           // floor block
@@ -1306,7 +1312,39 @@ function buildPlainLevel() {
     box(-HW / 2 + side / 2, -2, HD / 2 - TK / 2, side, WH + 2, TK, outside);    // front wall either side of the door
     box(HW / 2 - side / 2, -2, HD / 2 - TK / 2, side, WH + 2, TK, outside);
     box(0, DH, HD / 2 - TK / 2, DW, WH - DH, TK, outside);                      // over the door
-    box(0, WH, 0, HW + 0.6, 0.25, HD + 0.6, roofM);                             // flat red roof slab
+    box(0, WH - 0.1, 0, HW, 0.1, HD, inside);                                   // ceiling
+    // steep gable roof running front to back, gable triangles front and back
+    const slope = Math.hypot(HW / 2 + 0.35, RH);
+    for (const sx of [-1, 1]) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(slope, 0.16, HD + 0.6), greyRoof);
+      r.position.set(sx * (HW / 4 + 0.09), WH + RH / 2, 0);
+      r.rotation.z = -sx * Math.atan2(RH, HW / 2 + 0.35);
+      g.add(r);
+    }
+    const gable = new THREE.Shape(); gable.moveTo(-HW / 2, 0); gable.lineTo(HW / 2, 0); gable.lineTo(0, RH); gable.closePath();
+    for (const zz of [HD / 2, -HD / 2]) {
+      const gm = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshLambertMaterial({ color: 0xf1efe9, side: THREE.DoubleSide }));
+      gm.position.set(0, WH, zz); g.add(gm);
+    }
+    // the lower side wing with its red roof and the red porch roof in front of it
+    box(HW / 2 + WING / 2, -2, -HD / 2 + WD / 2, WING, WWH + 2, WD, outside);
+    const wr = new THREE.Mesh(new THREE.BoxGeometry(WING + 0.5, 0.16, WD + 0.5), redRoof);
+    wr.position.set(HW / 2 + WING / 2, WWH + 0.35, -HD / 2 + WD / 2); wr.rotation.x = 0.18; g.add(wr);
+    const porch = new THREE.Mesh(new THREE.BoxGeometry(WING, 0.12, HD - WD + 0.2), redRoof);
+    porch.position.set(HW / 2 + WING / 2, 2.6, -HD / 2 + WD + (HD - WD) / 2); porch.rotation.x = 0.15; g.add(porch);
+    for (const px of [HW / 2 + 0.3, HW / 2 + WING - 0.2]) box(px, 0, HD / 2 - 0.2, 0.14, 2.6, 0.14, trimM);
+    // dark windows like the picture: two up and two down on the gable end, more down the sides
+    const win = (x, y, z, ry) => {
+      const fr = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.35), trimM);
+      const gl = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.15), winM);
+      fr.position.set(x, y, z); gl.position.set(x, y, z); fr.rotation.y = gl.rotation.y = ry;
+      const n = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry)); fr.position.addScaledVector(n, 0.005); gl.position.addScaledVector(n, 0.012);
+      g.add(fr, gl);
+    };
+    const fz = HD / 2 + 0.005;
+    win(-1.6, 1.4, fz, 0); win(1.6, 1.4, fz, 0); win(-1.0, 4.0, fz, 0); win(1.0, 4.0, fz, 0); win(0, 6.4, fz, 0);
+    for (const z of [-2, 1.5]) { win(-HW / 2 - 0.005, 1.4, z, -Math.PI / 2); win(-HW / 2 - 0.005, 4.0, z, -Math.PI / 2); }
+    win(HW / 2 + WING + 0.005, 1.6, -HD / 2 + WD / 2, Math.PI / 2);
     // pale inside lining so the room reads as a room
     for (const [x, z, w, d] of [[-HW / 2 + TK + 0.01, 0, 0.02, HD - 2 * TK], [HW / 2 - TK - 0.01, 0, 0.02, HD - 2 * TK], [0, -HD / 2 + TK + 0.01, HW - 2 * TK, 0.02]]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, WH, d), inside); m.position.set(x, WH / 2, z); g.add(m);
