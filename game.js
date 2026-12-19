@@ -1201,7 +1201,9 @@ function buildPlainLevel() {
     uv.setXY(i, uv.getX(i) * S2 / 2.5, uv.getY(i) * S2 / 2.5);
   }
   hg.computeVertexNormals();
-  const ground = new THREE.Mesh(hg, photoMat('grass', { color: 0x9ccc5a }));
+  const groundMat = photoMat('grass', { color: 0x9ccc5a });
+  const GRASS_C = new THREE.Color(0x9ccc5a), BLUE_C = new THREE.Color(PLAIN_BLUE), RED_C = new THREE.Color(0x8e0610), FOG_C = new THREE.Color(0x8d9cae);
+  const ground = new THREE.Mesh(hg, groundMat);
   ground.receiveShadow = true;
   root.add(ground);
 
@@ -1302,10 +1304,19 @@ function buildPlainLevel() {
       slab.position.set((Math.random() - 0.5) * 0.04 * (1 - p), dy - 1.6 + 2.7 * p, 0);
       if (p >= 1) { rose = true; slab.position.set(0, dy + 1.1, 0); colliders.push(doorBox); L.exitAlways = true; }
     }
-    // after 3:00 the screen goes redder and redder
-    const red = st === 4 && state === 'playing' ? Math.min(0.6, (lt - STAGE_AT[3]) / 90 * 0.6) * (0.85 + 0.15 * Math.sin(lt * 5)) : 0;
+    // from 2:15 (Darren), when it turns black and starts running, the screen goes redder and redder: clearly red at
+    // once with a red flash, deeper over 60 s, throbbing like a pulse; the walls, roof, sky and grass turn red with
+    // it, so it shows even if the overlay didn't (he said it never turned red before)
+    const since = lt - STAGE_AT[2];
+    const redK = st >= 3 && state === 'playing' ? clamp(0.35 + since / 60 * 0.65, 0, 1) : 0;
+    const flash = st >= 3 && since < 1.2 ? (1 - since / 1.2) * 0.5 : 0;
+    const red = redK > 0 ? Math.min(0.85, redK * 0.62 * (0.82 + 0.18 * Math.sin(lt * (4 + redK * 4))) + flash) : 0;
     redWash.visible = red > 0.005;
     redWash.material.opacity = red;
+    blue.color.copy(BLUE_C).lerp(RED_C, redK * 0.85);
+    scene.background.copy(blue.color);
+    groundMat.color.copy(GRASS_C).lerp(RED_C, redK * 0.5);
+    scene.fog.color.copy(FOG_C).lerp(RED_C, redK * 0.7);
     // after 3:00 it screams every few seconds
     if (st === 4 && state === 'playing') {
       screamIn -= dt;
@@ -1414,9 +1425,10 @@ function buildPlainLevel() {
 // ================================================================ monsters
 const EYE_TEX = (() => { const t = photo('tunnel_eye.png'); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; })();
 // red screen wash for level 4 after 3:00 (camera child, so it shows in VR)
-const redWash = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.3),
-  new THREE.MeshBasicMaterial({ color: 0xc4000c, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
-redWash.position.z = -0.105; redWash.renderOrder = 24; redWash.visible = false;
+// A small sphere round the head (like the fade), so it fills the whole view of both eyes in a headset.
+const redWash = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12),
+  new THREE.MeshBasicMaterial({ color: 0xd0000e, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+redWash.renderOrder = 24; redWash.visible = false;
 let skyDrop = false;   // set when level 4 catches you: the next level starts with you falling out of the sky
 // Level 4's monster (Darren, 2026-12-19): a flat cut-out of the tall thin figure in his picture (fuzzy round
 // hair, one staring eye, long arms and legs), assets/plain_monster.png. The cut-out is white so it can be tinted:
