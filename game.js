@@ -1593,7 +1593,7 @@ function buildFieldLevel() {
       return;
     }
     gone += dt;
-    if (gone >= 10) {
+    if (gone >= 0) {             // Darren: the moment the house vanishes
       // his scream, over and over, with laughter from every side
       nextScream -= dt;
       if (nextScream <= 0) { nextScream = 1.3 + Math.random() * 0.6; sfx.screamClip(_fp.clone().add(new THREE.Vector3(Math.random() * 16 - 8, 2, Math.random() * 16 - 8))); }
@@ -1606,7 +1606,7 @@ function buildFieldLevel() {
       // more and more eyes open across the sky
       nextEye -= dt;
       if (nextEye <= 0 && skyEyes.length < eyeDirs.length) {
-        nextEye = 0.7;
+        nextEye = 0.12;
         const e = new THREE.Sprite(eyeMat);
         e.userData.dir = eyeDirs[skyEyes.length]; e.userData.t = 0;
         e.scale.setScalar(0.01); e.renderOrder = 2;
@@ -1614,7 +1614,7 @@ function buildFieldLevel() {
       }
     }
     for (const e of skyEyes) e.position.copy(_fp).addScaledVector(e.userData.dir, EYE_R);
-    for (const e of skyEyes) { if (e.userData.t < 1) { e.userData.t = Math.min(1, e.userData.t + dt * 0.6); const k = e.userData.t; e.scale.set(EYE_W, EYE_W * 0.68 * k * k, 1); } }
+    for (const e of skyEyes) { if (e.userData.t < 1) { e.userData.t = Math.min(1, e.userData.t + dt * 2); const k = e.userData.t; e.scale.set(EYE_W, EYE_W * 0.68 * k * k, 1); } }
     if (gone >= 20 && !falling) {
       // the floor falls away beneath you into a black pit
       falling = true;
@@ -2197,9 +2197,9 @@ const sfx = (() => {
     // Darren's scream (2026-12-19): the first second of his scream recording with reverb baked in
     // (assets/scream.mp3), played VERY loud: its own bus skips the master volume, is driven hot into a
     // fast compressor/limiter and goes straight to the speakers.
-    screamBus = ctx.createGain(); screamBus.gain.value = 2.2;
+    screamBus = ctx.createGain(); screamBus.gain.value = 5;   // Darren asked for it louder again
     const lim = ctx.createDynamicsCompressor();
-    lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12;
+    lim.threshold.value = -1; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12;
     screamBus.connect(lim); lim.connect(ctx.destination);
     fetch('assets/scream.mp3').then((r) => r.arrayBuffer()).then((ab) => ctx.decodeAudioData(ab)).then((buf) => { screamBuf = buf; }).catch(() => {});
 
