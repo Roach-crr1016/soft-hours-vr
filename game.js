@@ -1170,7 +1170,8 @@ const stalker = (() => {
   const body = new THREE.Group();                 // bobs up and down inside g (g is what the game moves and turns)
   body.position.y = 2.0;
   g.add(body);
-  const S = 2.2 / 1373;                           // metres per pixel of the source picture: about 2.2 m wingspan
+  const S = 2.2 / 1373;                           // metres per pixel of the source picture (eye about 1 m wide)
+  const WING = 1.75;                              // wings drawn bigger than in the picture: about a 3.8 m wingspan
   const img = (file) => { const t = photo(file); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
   const flat = (file, wpx, hpx) => new THREE.Mesh(new THREE.PlaneGeometry(wpx * S, hpx * S),
     new THREE.MeshBasicMaterial({ map: img(file), transparent: true, alphaTest: 0.04, side: THREE.DoubleSide, depthWrite: false }));
@@ -1184,6 +1185,7 @@ const stalker = (() => {
     hinge.rotation.order = 'YZX';
     const w = flat(file, wpx, 737);
     w.position.set(side * wpx * S / 2, -(737 / 2 - 249) * S, 0);   // line the wing picture up with the eye
+    hinge.scale.setScalar(WING);
     w.renderOrder = 2;
     hinge.add(w);
     body.add(hinge);
