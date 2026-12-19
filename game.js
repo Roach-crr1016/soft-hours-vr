@@ -1157,11 +1157,12 @@ function buildVoid() {
 }
 
 // ================================================================ LEVEL 4: the grassy plain
-// Darren (2026-12-19): level 4 is a grassy plain, and the walls around it are his photo of a green field,
-// cloudy sky and a lone black doorway (assets/plain_wall.jpg). Gameplay kept from the old pool maze (my choice):
+// Darren (2026-12-19): level 4 is a grassy plain. The walls are his photo of a blue evening sky with
+// sunset-lit clouds (assets/plain_wall.jpg), and the roof is a flat ceiling in the same blue. Gameplay kept from the old pool maze (my choice):
 // find the 5 music boxes while the watcher creeps up when unseen, then walk into a real black doorway.
+const PLAIN_BLUE = 0x6f8096;   // sampled from the clear blue in Darren's sky photo
 const HALF = 30;                 // the plain is 60 m x 60 m inside its picture walls
-const PW_H = 10, PW_W = PW_H * 880 / 864;   // wall picture tiles keep the photo's shape
+const PW_H = 10, PW_W = PW_H * 1167 / 648;   // wall picture tiles keep the photo's shape
 
 function buildPlainLevel() {
   const root = new THREE.Group();
@@ -1186,6 +1187,11 @@ function buildPlainLevel() {
     w.rotation.y = ang;
     root.add(w);
   }
+  // the roof: flat, the same blue as the sky in his photo
+  const roof = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), new THREE.MeshBasicMaterial({ color: PLAIN_BLUE, fog: false }));
+  roof.rotation.x = Math.PI / 2;
+  roof.position.y = PW_H - 0.03;
+  root.add(roof);
   const T2 = 0.5;
   colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, 0, -HALF - T2), new THREE.Vector3(HALF + T2, PW_H, -HALF)));
   colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, 0, HALF), new THREE.Vector3(HALF + T2, PW_H, HALF + T2)));
@@ -1217,7 +1223,6 @@ function buildPlainLevel() {
     spots.push(v);
   }
   spots.forEach((v) => L.memories.push(makeMemory(v)));
-  buildClouds(root);
 
   L.intro = ['find the 5 music boxes. listen for them.', 'it only moves when you are not looking.'];
   L.exitText = ['the black door is open.', 'it is faster now.'];
@@ -1232,8 +1237,8 @@ function buildPlainLevel() {
   };
   L.clampMonster = (p) => { p.x = clamp(p.x, -HALF + 1, HALF - 1); p.z = clamp(p.z, -HALF + 1, HALF - 1); return p; };
   L.env = () => {
-    scene.background = new THREE.Color(0x86b6c2);   // the photo's soft blue sky
-    scene.fog = new THREE.Fog(0xb9d3d6, 30, 110);
+    scene.background = new THREE.Color(PLAIN_BLUE);
+    scene.fog = new THREE.Fog(0x9aa6b4, 30, 110);
     hemi.color.set(0xeaf6ff); hemi.groundColor.set(0x6d8a3c);
     L.hemiBase = 1.6;
     sun.color.set(0xfff6e0); sun.intensity = 1.6; sun.castShadow = false;
