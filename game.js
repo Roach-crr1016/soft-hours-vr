@@ -836,7 +836,7 @@ function buildTunnel() {
   // the end wall around the door is crowded with them
   for (let i = 0; i < 160; i++) {
     const w = 0.14 + rand() * 0.28, x = (rand() - 0.5) * (Wd - w), y = 0.25 + rand() * 2.05;
-    if (x + w / 2 > -0.15 && x - w / 2 < 0.95 && y < 2.1) continue;            // keep the door itself clear
+    if (x + w / 2 > -0.55 && x - w / 2 < 0.55 && y < 2.1) continue;            // keep the door itself clear
     addEye(x, y, zEnd + 0.005, w, 0, 0, (rand() - 0.5) * 0.4, false);
   }
   const eyes = new THREE.InstancedMesh(eyeGeo, eyeMat, eyeMats.length);
@@ -883,7 +883,7 @@ function buildTunnel() {
 
   // Darren's wooden door photo, hinged on the right (handle on the left) so it swings open towards you
   const doorHinge = new THREE.Group();
-  doorHinge.position.set(0.9, 1.0, zEnd + 0.04);
+  doorHinge.position.set(0.5, 1.0, zEnd + 0.04);          // door centred in the end wall (Darren)
   const door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.0, 0.06), new THREE.MeshLambertMaterial({ map: photo('tunnel_door.jpg') }));
   door.position.x = -0.5;
   doorHinge.add(door);
@@ -891,7 +891,7 @@ function buildTunnel() {
   // behind the door: pure white light, hidden until it opens
   const lightMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
   const doorway = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.0), lightMat);
-  doorway.position.set(0.4, 1.0, zEnd + 0.004);
+  doorway.position.set(0, 1.0, zEnd + 0.004);
   doorway.visible = false;
   root.add(doorway);
   // a big soft glow that spills out of the doorway and swells until it fills your view
@@ -902,11 +902,11 @@ function buildTunnel() {
   }, false);
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0,
     blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false, fog: false }));
-  glow.position.set(0.4, 1.0, zEnd + 0.3);
+  glow.position.set(0, 1.0, zEnd + 0.3);
   glow.renderOrder = 10;
   root.add(glow);
   const doorLight = new THREE.PointLight(0xfffdf4, 0, 30, 1.2);
-  doorLight.position.set(0.4, 1.0, zEnd + 0.6);
+  doorLight.position.set(0, 1.0, zEnd + 0.6);
   root.add(doorLight);
   // called every frame while leaving: door swings open, light pours out, the screen burns white
   L.stepExit = (t) => {
@@ -939,7 +939,7 @@ function buildTunnel() {
     m.customProgramCacheKey = () => 'grey';
   };
   root.traverse((o) => { if (o.isMesh && o.material !== eyeMat && o.material.map !== glowTex && o.material !== lightMat) grey(o.material); });
-  L.exitPoint = new THREE.Vector3(0.4, 1.1, zEnd + 0.4);
+  L.exitPoint = new THREE.Vector3(0, 1.1, zEnd + 0.4);
   L.exitAlways = true;
   L.exitGlow = new THREE.MeshBasicMaterial();   // no light any more
   L.exitMaxOpacity = 0;
