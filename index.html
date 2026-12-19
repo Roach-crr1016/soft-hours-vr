@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Soft Hours</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f3d9e8; font-family: "Trebuchet MS", system-ui, sans-serif; }
+  canvas { display: block; }
+  #menu {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: linear-gradient(#ffd6ec, #d6ecff); color: #6b5a7a; text-align: center; z-index: 10;
+  }
+  #menu h1 { font-size: 64px; letter-spacing: 12px; margin: 0 0 8px; font-weight: normal; color: #8a6fa0; }
+  #menu p { max-width: 560px; line-height: 1.5; margin: 6px 20px; }
+  #menu button {
+    margin: 10px; padding: 14px 34px; font-size: 20px; border: 2px solid #b79ccc; border-radius: 30px;
+    background: #fff6fb; color: #7a5f92; cursor: pointer; font-family: inherit; letter-spacing: 3px;
+  }
+  #menu button:disabled { opacity: 0.45; cursor: default; }
+  #menu .small { font-size: 13px; opacity: 0.8; }
+  #hud {
+    position: fixed; left: 16px; bottom: 14px; color: #7a5f92; font-size: 18px; letter-spacing: 2px;
+    text-shadow: 0 0 6px #fff; z-index: 5; display: none; white-space: pre-line;
+  }
+  #vhs { position: fixed; inset: 0; pointer-events: none; z-index: 4; display: none;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,0.07) 0 1px, transparent 1px 3px),
+                radial-gradient(ellipse at center, transparent 55%, rgba(40,20,30,0.35) 100%); mix-blend-mode: multiply; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff8; display: none; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>SOFT HOURS</h1>
+  <p>You are somewhere you have been before. Every house is your house. None of them are.</p>
+  <p>Find the <b>5 music boxes</b> by following their lullaby, then find your way home.<br>
+     <b>It</b> only moves when you are not looking at it.</p>
+  <p class="small">VR: no sticks. Put your hands on the floor or walls and push yourself along. Push down hard and let go to jump. Right stick turns.</p>
+  <div>
+    <button id="vrBtn" disabled>CHECKING VR…</button>
+    <button id="deskBtn">PLAY ON DESKTOP</button>
+  </div>
+  <p class="small">Desktop test mode: click to look, WASD to move, Space to jump.</p>
+</div>
+<div id="hud"></div>
+<div id="cross"></div>
+<div id="vhs"></div>
+
+<script type="importmap">
+  { "imports": { "three": "./lib/three.module.min.js" } }
+</script>
+<script type="module" src="./game.js"></script>
+</body>
+</html>

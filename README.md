@@ -1,0 +1,67 @@
+# Soft Hours (working title)
+
+A small dreamcore VR horror game. You move only with your hands: put them on the floor or a wall and push yourself along. In each level you find 5 music boxes by following their lullaby, then reach the exit. Whatever is hunting you only moves while you aren't looking at it.
+
+- **Level 1, the neighbourhood:** an endless suburb at golden hour, with pastel ranch houses, garages, lawns and tall streetlights. (The whole game has old 1930s TV static over it: scan lines, flicker, a rolling band and bursts of snow. The neighbourhood stays in colour; the tunnel is black and white except the red eyes; the pool maze is sepia.) There is no way out. The street wraps forever, and the armless TV-static stalker (it only moves when you're not looking, and gets faster the longer you last) eventually catches you. Being caught is the only exit.
+- **Level 2, the tunnel:** you wake in a long, pitch-dark concrete underpass with bare concrete walls (the walls and ceiling use the concrete photo Darren supplied, assets/tunnel_wall.jpg), a dirt floor and a sagging cable. No graffiti. Single red-rimmed eyes (assets/tunnel_eye.png, one eye cut out of Darren's picture, half of them mirrored) are stuck on the walls (hundreds, one instanced mesh): only the first few metres are bare, then more and more until the walls, ceiling and end wall by the door are covered. They glow faintly, so they show just past the torch. 16 more eyes float in the air: each wakes as you pass it, then drifts after you (mostly trailing behind and beside you) and always turns to stare at you. The only light is the torch on your head. Nothing hunts you here. At the far end is a wooden door (from the photo Darren supplied, assets/tunnel_door.jpg). Touching it swings it open; blinding white light pours out, fills the screen, and you wake in the next level.
+- **Level 3, the pool maze:** the door leads into a pastel tiled pool maze with a tall smiling figure. Find 5 music boxes, then the door. That ends the game and starts over.
+
+## Files
+
+- `index.html` is the page and start menu.
+- `game.js` holds the whole game: level, movement, monster, audio.
+- `lib/three.module.min.js` is three.js r170, bundled in so the game needs no internet once it's hosted.
+
+- `assets/` holds the surface textures: colour maps plus normal maps that give surfaces real bumps. The grass and brick photos come from the three.js example textures (MIT licence). The asphalt, concrete, stucco and shingle textures were generated for this game. Everything else is drawn in code, and all sound is made in code.
+
+## Why WebXR + three.js
+
+- It runs in the Meta Quest browser and in PC VR (Chrome or Edge with a headset), with no install, store or build step.
+- It's one folder of plain files. Any static host works (GitHub Pages, Netlify, itch.io HTML upload).
+- You can move to Unity or Godot later if you want Quest store builds. The movement code here is short and ports over easily.
+
+## Controls
+
+| VR | |
+|---|---|
+| Hands on floor or wall, drag | Move the opposite way |
+| Shove down hard, then let go | Jump or fling |
+| Right thumbstick left/right | Snap turn |
+| Touch a music box | Collect it |
+
+Desktop test mode (no headset): click to look around, WASD to move, Shift to run, Space to jump.
+
+## How to play it on a Quest
+
+WebXR only runs on **https** or on **localhost**. Pick one:
+
+1. **Host it (easiest).** Put the folder on GitHub Pages, Netlify Drop or itch.io (HTML game). Then open the link in the Quest browser and press ENTER VR.
+2. **Local, PC VR.** In this folder run `npx serve` (or `python -m http.server 8080`). Open `http://localhost:8080` in Chrome on a PC that has a Link or SteamVR headset attached.
+3. **Local, Quest over USB.** Run the local server as in option 2. Then run `adb reverse tcp:8080 tcp:8080` and open `http://localhost:8080` in the Quest browser.
+
+Opening `index.html` straight from disk won't work. Browsers block the module import over `file://`.
+
+## Tuning
+
+Every setting is in the `T` block at the top of `game.js`. The old eye-tunnel pictures are still in `assets/` (`eyes.png`, `eyes_original.png`) but aren't used right now.
+- `maxSpeed`, `flingBoost`: how wild the jumps feel.
+- `watcherSpeed`, `watcherSpeedPer`, `watcherGrace`: how scary the chase is.
+- `memories`: how many music boxes to find.
+
+Add `?seed=123` to the URL to replay the same layout, `?level=2` to start in the tunnel or `?level=3` for the pool maze. `?autostart` jumps straight into desktop mode. `?notv` turns the 1930s TV static off.
+
+## What was tested and what wasn't
+
+These were tested in headless Chrome:
+- The page loads with no errors.
+- Movement math with simulated hands. A 0.4 m hand drag moved the body 0.4 m. Lifting a hand releases it without pulling you. A downward shove gave a jump of about 1.2 m.
+- Walls stop you.
+- Collecting all 5 boxes opens the door, and touching the door wins.
+- The monster catches you from behind and the game resets.
+- The monster freezes while it's in view.
+
+**Not tested on a real headset yet.** These are guesses that may need tuning:
+- How the hand pushing feels.
+- The snap-turn stick axis.
+- Haptics.
+- Quest frame rate.

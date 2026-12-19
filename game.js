@@ -1,0 +1,1936 @@
+// SOFT HOURS — a small dreamcore VR horror game.
+// Movement: hands-only push locomotion. Your hands stick to whatever they touch,
+// and moving a stuck hand moves your body the opposite way. Let go mid-push to fling.
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------- tuning
+const T = {
+  gravity: 9.8,
+  handRadius: 0.07,
+  releaseMargin: 0.03,     // how far a hand must leave a surface before it unsticks
+  maxSpeed: 7.0,           // m/s cap on flings
+  flingBoost: 1.15,        // extra speed when the last hand lets go
+  velFrames: 6,            // frames averaged for fling velocity
+  airDrag: 0.15,
+  groundFriction: 7.0,
+  headRadius: 0.18,
+  bodyRadius: 0.26,
+  bodyDrop: 0.5,           // body sphere sits this far under the head
+  snapTurn: Math.PI / 6,
+  memories: 5,
+  watcherGrace: 15,        // seconds before it starts moving
+  watcherSpeed: 1.0,       // m/s, +watcherSpeedPer per music box found
+  watcherSpeedPer: 0.3,
+  catchDist: 0.9,
+};
+
+// ---------------------------------------------------------------- seeded random
+let seed = Number(new URLSearchParams(location.search).get('seed')) || ((Math.random() * 1e9) | 0);
+function rand() { // mulberry32
+  seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const pick = (a) => a[Math.floor(rand() * a.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ---------------------------------------------------------------- renderer / scene
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+renderer.xr.setFoveation(1);
+renderer.shadowMap.enabled = true;          // desktop only; switched off when entering VR to keep the Quest smooth
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+const hemi = new THREE.HemisphereLight(0xfff6fc, 0xe6c8f0, 2.1);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffeef6, 0.9);
+sun.position.set(-3, 10, 4);
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 80 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+
+const rig = new THREE.Group();
+scene.add(rig);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 200);
+camera.position.set(0, 1.0, 0);
+rig.add(camera);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------------------------------------------------------------- textures
+function canvasTex(size, draw, repeat = true) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+}
+
+function tileTex(base, grout, n = 4, speckle = 0) {
+  return canvasTex(256, (g, s) => {
+    g.fillStyle = grout; g.fillRect(0, 0, s, s);
+    const w = s / n;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      g.fillStyle = base; g.fillRect(i * w + 2, j * w + 2, w - 4, w - 4);
+      g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(i * w + 4, j * w + 4, w - 8, 3);
+      if (speckle && Math.random() < speckle) { g.fillStyle = 'rgba(120,90,140,0.07)'; g.fillRect(i * w + 2, j * w + 2, w - 4, w - 4); }
+    }
+  });
+}
+
+function makeSkyTexture(top = '#9fc9ff', mid = '#e8d2ff', horizon = '#f6dcea', low = '#ffe9f2', sun = true, sunColor = null) {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 512;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, top);
+  grad.addColorStop(0.38, mid);
+  grad.addColorStop(0.5, horizon);
+  grad.addColorStop(1, low);
+  g.fillStyle = grad; g.fillRect(0, 0, 1024, 512);
+  if (sunColor) { // low golden-hour sun with a wide warm glow across the horizon
+    const hg = g.createLinearGradient(0, 180, 0, 300);
+    hg.addColorStop(0, 'rgba(255,200,140,0)'); hg.addColorStop(0.7, 'rgba(255,196,140,0.55)'); hg.addColorStop(1, 'rgba(255,214,170,0.2)');
+    g.fillStyle = hg; g.fillRect(0, 180, 1024, 120);
+    const sg2 = g.createRadialGradient(431, 215, 4, 431, 215, 140);
+    sg2.addColorStop(0, 'rgba(255,250,225,1)'); sg2.addColorStop(0.15, sunColor); sg2.addColorStop(1, 'rgba(255,200,150,0)');
+    g.fillStyle = sg2; g.fillRect(231, 65, 400, 300);
+    sun = false;
+  }
+  // a soft, too-large sun
+  if (sun) {
+  const sg = g.createRadialGradient(300, 150, 10, 300, 150, 110);
+  sg.addColorStop(0, 'rgba(255,255,240,1)'); sg.addColorStop(0.45, 'rgba(255,244,220,0.9)'); sg.addColorStop(1, 'rgba(255,230,240,0)');
+  g.fillStyle = sg; g.beginPath(); g.arc(300, 150, 110, 0, Math.PI * 2); g.fill();
+  }
+  // clouds
+  for (let i = 0; i < 70; i++) {
+    const x = Math.random() * 1024, y = 120 + Math.random() * 120, r = 15 + Math.random() * 40;
+    for (const ox of [x - 1024, x, x + 1024]) { // wrap so the sky has no seam
+      const cg = g.createRadialGradient(ox, y, 0, ox, y, r);
+      cg.addColorStop(0, 'rgba(255,255,255,0.85)'); cg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = cg; g.beginPath(); g.arc(ox, y, r, 0, Math.PI * 2); g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function faceTex() {
+  return canvasTex(256, (g, s) => {
+    g.fillStyle = '#fbf3f6'; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#1a1018';
+    g.beginPath(); g.ellipse(100, 122, 11, 20, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(156, 122, 11, 20, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#1a1018'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(52, 150); g.quadraticCurveTo(128, 205, 204, 150); g.stroke();
+    g.fillStyle = 'rgba(255,150,190,0.35)';
+    g.beginPath(); g.arc(78, 150, 12, 0, 7); g.fill(); g.beginPath(); g.arc(178, 150, 12, 0, 7); g.fill();
+  }, false);
+}
+
+function glowTex(color) {
+  return canvasTex(128, (g, s) => {
+    const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    r.addColorStop(0, color); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, s, s);
+  }, false);
+}
+
+const NB = { W: 48 };
+const RANCH = { halfW: 4.6, halfD: 3.0, wallH: 2.6, roofH: 1.3, over: 0.35, doorX: -1.2, garageX: 3.0 };
+const R = Math.random;
+function noise(g, w, h, n, dark = 0.08, light = 0.08, size = 2) {
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = R() < 0.5 ? `rgba(0,0,0,${R() * dark})` : `rgba(255,255,255,${R() * light})`;
+    g.fillRect(R() * w, R() * h, size, size);
+  }
+}
+function canvasTexWH(w, h, draw, repeat = true) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+// painted clapboard siding: 8 boards per texture repeat (1.2 m)
+function sidingTex() {
+  return canvasTex(512, (g, s) => {
+    const bh = s / 8;
+    for (let b = 0; b < 8; b++) {
+      const y = b * bh, tone = 246 + (R() * 4 | 0);
+      const gr = g.createLinearGradient(0, y, 0, y + bh);
+      gr.addColorStop(0, `rgb(${tone + 6},${tone + 6},${tone + 3})`);
+      gr.addColorStop(0.8, `rgb(${tone - 4},${tone - 4},${tone - 8})`);
+      gr.addColorStop(0.93, `rgb(${tone - 30},${tone - 30},${tone - 32})`);
+      gr.addColorStop(1, `rgb(${tone - 70},${tone - 70},${tone - 66})`);
+      g.fillStyle = gr; g.fillRect(0, y, s, bh);
+      for (let i = 0; i < 14; i++) { // faint wood grain under the paint
+        g.strokeStyle = `rgba(150,140,120,${R() * 0.05})`;
+        g.beginPath(); const gy = y + 4 + R() * (bh - 12); g.moveTo(0, gy); g.lineTo(s, gy + (R() - 0.5) * 3); g.stroke();
+      }
+    }
+    noise(g, s, s, 6000, 0.05, 0.05, 1);
+  });
+}
+// grey architectural asphalt shingles
+function shingleTex() {
+  return canvasTex(512, (g, s) => {
+    const rh = 64;
+    g.fillStyle = '#55585e'; g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += rh) {
+      let x = -R() * 60;
+      while (x < s) {
+        const w = 40 + R() * 70, v = 118 + (R() * 34 | 0);
+        g.fillStyle = `rgb(${v},${v + 2},${v + 7})`;
+        g.fillRect(x + 1, y + 6, w - 2, rh - 6);
+        x += w;
+      }
+      const sh = g.createLinearGradient(0, y, 0, y + 10);
+      sh.addColorStop(0, 'rgba(20,20,24,0.75)'); sh.addColorStop(1, 'rgba(20,20,24,0)');
+      g.fillStyle = sh; g.fillRect(0, y, s, 10);
+    }
+    noise(g, s, s, 40000, 0.35, 0.25, 1); // granules
+  });
+}
+function stuccoTex() {
+  return canvasTex(256, (g, sz) => {
+    g.fillStyle = '#f3efe8'; g.fillRect(0, 0, sz, sz);
+    noise(g, sz, sz, 14000, 0.07, 0.09, 2);
+  });
+}
+function garageTex() {
+  return canvasTexWH(512, 416, (g, w, h) => {
+    g.fillStyle = '#f7f4ee'; g.fillRect(0, 0, w, h);
+    const rows = 4, rh = h / rows;
+    for (let r = 0; r < rows; r++) {
+      g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(0, r * rh, w, 4);
+      for (let c = 0; c < 8; c++) {
+        const x = 10 + c * (w - 20) / 8, y = r * rh + 14, pw = (w - 20) / 8 - 10, ph = rh - 28;
+        g.fillStyle = 'rgba(0,0,0,0.08)'; g.fillRect(x, y, pw, ph);
+        g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(x, y, pw, 3);
+      }
+    }
+    noise(g, w, h, 3000, 0.05, 0.05, 1);
+  }, false);
+}
+function brickTex() {
+  return canvasTex(256, (g, s) => {
+    g.fillStyle = '#b9b2a8'; g.fillRect(0, 0, s, s);
+    const bh = 16, bw = 56;
+    for (let r = 0; r < s / bh; r++) for (let x = (r % 2 ? -bw / 2 : 0); x < s; x += bw) {
+      const v = R();
+      g.fillStyle = `rgb(${140 + v * 50 | 0},${62 + v * 25 | 0},${48 + v * 18 | 0})`;
+      g.fillRect(x + 2, r * bh + 2, bw - 4, bh - 3);
+    }
+    noise(g, s, s, 5000, 0.2, 0.08, 1);
+  });
+}
+function concreteTex() {
+  return canvasTex(256, (g, s) => {
+    g.fillStyle = '#b7b5b0'; g.fillRect(0, 0, s, s);
+    noise(g, s, s, 9000, 0.12, 0.12, 2);
+  });
+}
+// double-hung window: reflective glass, white muntins, a sheer curtain inside
+function windowTex() {
+  return canvasTexWH(256, 336, (g, w, h) => {
+    const gl = g.createLinearGradient(0, 0, 0, h);
+    gl.addColorStop(0, '#c7ced8'); gl.addColorStop(0.45, '#6b7584'); gl.addColorStop(1, '#1d222b');
+    g.fillStyle = gl; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(235,232,225,0.22)';                       // curtains
+    g.fillRect(10, 10, 60, h - 20); g.fillRect(w - 70, 10, 60, h - 20);
+    g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 3;
+    for (let x = 14; x < 70; x += 10) { g.beginPath(); g.moveTo(x, 10); g.lineTo(x + 4, h - 10); g.stroke(); g.beginPath(); g.moveTo(w - x, 10); g.lineTo(w - x - 4, h - 10); g.stroke(); }
+    const rf = g.createLinearGradient(0, 0, w, h);                // reflection streak
+    rf.addColorStop(0.25, 'rgba(255,255,255,0)'); rf.addColorStop(0.38, 'rgba(255,255,255,0.22)'); rf.addColorStop(0.5, 'rgba(255,255,255,0)');
+    g.fillStyle = rf; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#f4f4f1';                                       // sash + muntins
+    g.fillRect(0, 0, w, 10); g.fillRect(0, h - 10, w, 10); g.fillRect(0, 0, 10, h); g.fillRect(w - 10, 0, 10, h);
+    g.fillRect(0, h / 2 - 8, w, 16);
+    for (const y of [h / 4, (3 * h) / 4]) g.fillRect(0, y - 3, w, 6);
+    for (const x of [w / 3, (2 * w) / 3]) g.fillRect(x - 3, 0, 6, h);
+  }, false);
+}
+// six-panel front door with a brass knob
+function doorTex() {
+  return canvasTexWH(256, 544, (g, w, h) => {
+    g.fillStyle = '#56657a'; g.fillRect(0, 0, w, h);
+    const panel = (x, y, pw, ph) => {
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, y, pw, ph);
+      g.fillStyle = '#5d6d83'; g.fillRect(x + 6, y + 6, pw - 12, ph - 12);
+      g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x, y, pw, 4); g.fillRect(x, y, 4, ph);
+    };
+    for (const x of [30, 140]) { panel(x, 30, 86, 110); panel(x, 170, 86, 150); panel(x, 350, 86, 160); }
+    g.fillStyle = '#c9a55a'; g.beginPath(); g.arc(214, 300, 11, 0, 7); g.fill();
+    g.fillStyle = '#e6c97f'; g.beginPath(); g.arc(211, 297, 4, 0, 7); g.fill();
+    g.fillStyle = '#b8954f'; g.beginPath(); g.arc(214, 258, 8, 0, 7); g.fill();
+    noise(g, w, h, 4000, 0.08, 0.05, 1);
+  }, false);
+}
+function shutterTex() {
+  return canvasTexWH(128, 384, (g, w, h) => {
+    g.fillStyle = '#3d4855'; g.fillRect(0, 0, w, h);
+    for (let y = 16; y < h - 16; y += 12) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(12, y, w - 24, 3); g.fillStyle = 'rgba(255,255,255,0.1)'; g.fillRect(12, y + 3, w - 24, 2); }
+    g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 4; g.strokeRect(8, 8, w - 16, h - 16);
+  }, false);
+}
+function picketTex() {
+  return canvasTex(256, (g, s) => {
+    g.clearRect(0, 0, s, s);
+    for (let x = 6; x < s; x += 32) {
+      const gr = g.createLinearGradient(x, 0, x + 18, 0);
+      gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#d9d8d3');
+      g.fillStyle = gr;
+      g.fillRect(x, 40, 18, s - 40);
+      g.beginPath(); g.moveTo(x, 40); g.lineTo(x + 9, 16); g.lineTo(x + 18, 40); g.fill();
+    }
+    g.fillStyle = '#e9e8e3'; g.fillRect(0, 90, s, 14); g.fillRect(0, 200, s, 14);
+  });
+}
+function neighbourhoodGroundTex() {
+  const W = NB.W, px = 2048, k = px / W;
+  const P = (v) => (v + W / 2) * k;
+  return canvasTex(px, (g) => {
+    g.fillStyle = '#5c9c38'; g.fillRect(0, 0, px, px);            // lawn
+    for (let z = -W / 2; z < W / 2; z += 1.2) {                     // mowing stripes
+      g.fillStyle = Math.round(z / 1.2) % 2 ? 'rgba(255,255,230,0.06)' : 'rgba(0,30,0,0.05)';
+      g.fillRect(0, P(z), px, 1.2 * k);
+    }
+    for (let i = 0; i < 160000; i++) {                               // blades
+      const v = R();
+      g.fillStyle = v < 0.5 ? `rgba(40,90,20,${0.12 + v * 0.25})` : `rgba(170,215,110,${(v - 0.5) * 0.35})`;
+      g.fillRect(R() * px, R() * px, 2, 3);
+    }
+    // sidewalks with expansion joints
+    g.fillStyle = '#ddd5c6';
+    g.fillRect(0, P(-4.2), px, 1.6 * k); g.fillRect(0, P(2.6), px, 1.6 * k);
+    g.fillRect(P(-4.2), 0, 1.6 * k, px); g.fillRect(P(2.6), 0, 1.6 * k, px);
+    g.fillStyle = 'rgba(90,88,82,0.5)';
+    for (let x = 0; x < px; x += 1.5 * k) { g.fillRect(x, P(-4.2), 2, 1.6 * k); g.fillRect(x, P(2.6), 2, 1.6 * k); g.fillRect(P(-4.2), x, 1.6 * k, 2); g.fillRect(P(2.6), x, 1.6 * k, 2); }
+    // asphalt
+    g.fillStyle = '#a9a7a1';                                         // curbs
+    for (const e of [-2.75, 2.6]) { g.fillRect(0, P(e), px, 0.15 * k); g.fillRect(P(e), 0, 0.15 * k, px); }
+    g.fillStyle = '#86868a';
+    g.fillRect(0, P(-2.6), px, 5.2 * k); g.fillRect(P(-2.6), 0, 5.2 * k, px);
+    // speckle (clipped roughly to roads by drawing only in road bands)
+    for (let i = 0; i < 160000; i++) {
+      const along = R() * px, across = P(-2.6) + R() * 5.2 * k;
+      const c = R() < 0.5 ? `rgba(0,0,0,${R() * 0.12})` : `rgba(255,255,255,${R() * 0.08})`;
+      g.fillStyle = c;
+      if (R() < 0.5) g.fillRect(along, across, 1, 1); else g.fillRect(across, along, 1, 1);
+    }
+    g.strokeStyle = 'rgba(40,40,42,0.25)'; g.lineWidth = 1;              // cracks
+    for (let i = 0; i < 25; i++) {
+      let x = R() * px, y = P(-2.4) + R() * 4.8 * k;
+      g.beginPath(); g.moveTo(x, y);
+      for (let j = 0; j < 6; j++) { x += (R() - 0.3) * 40; y += (R() - 0.5) * 30; g.lineTo(x, y); }
+      g.stroke();
+    }
+    // front walks and driveways (front row is rotated 180°, so local x flips)
+    for (const hx of [9, 19, -19, -9]) for (const side of [1, -1]) {
+      const flip = side > 0 ? -1 : 1;
+      const z0 = side > 0 ? 4.2 : -9.0, len = 4.8;
+      const dx = hx + flip * RANCH.garageX, wx = hx + flip * RANCH.doorX;
+      g.fillStyle = '#d6cfbf'; g.fillRect(P(dx - 1.5), P(z0), 3.0 * k, len * k);
+      g.fillStyle = 'rgba(80,70,60,0.12)'; g.fillRect(P(dx - 0.9), P(z0), 0.5 * k, len * k); g.fillRect(P(dx + 0.4), P(z0), 0.5 * k, len * k);
+      g.fillStyle = '#ddd5c6'; g.fillRect(P(wx - 0.5), P(z0), 1.0 * k, len * k);
+      g.fillStyle = 'rgba(90,88,82,0.4)';
+      for (let z = z0; z < z0 + len; z += 1.2) { g.fillRect(P(wx - 0.5), P(z), 1.0 * k, 2); g.fillRect(P(dx - 1.5), P(z), 3.0 * k, 2); }
+    }
+  });
+}
+
+function eyeTex() {
+  // a pale, grainy almond eye with a huge black pupil
+  return canvasTex(256, (g, s) => {
+    g.clearRect(0, 0, s, s);
+    g.save();
+    g.beginPath();
+    g.moveTo(14, 128); g.quadraticCurveTo(128, 34, 242, 128); g.quadraticCurveTo(128, 214, 14, 128);
+    g.closePath(); g.clip();
+    const sc = g.createRadialGradient(128, 128, 20, 128, 128, 130);
+    sc.addColorStop(0, '#e9e9e9'); sc.addColorStop(0.7, '#a9a9a9'); sc.addColorStop(1, '#2a2a2a');
+    g.fillStyle = sc; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#050505'; g.beginPath(); g.arc(128, 126, 52, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.beginPath(); g.arc(112, 110, 5, 0, 7); g.fill();
+    g.beginPath(); g.arc(141, 110, 3.5, 0, 7); g.fill();
+    for (let i = 0; i < 3500; i++) {                               // film grain
+      g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${Math.random() * 0.12})`;
+      g.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+    }
+    g.restore();
+  }, false);
+}
+
+// photo-style textures shipped in assets/ (colour + normal map pairs)
+const texLoader = new THREE.TextureLoader();
+function photo(name, srgb = true) {
+  const t = texLoader.load('./assets/' + name);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const PHOTO = {};
+['grass', 'asphalt', 'concrete', 'stucco', 'shingles', 'brick', 'culvert_wall', 'culvert_floor', 'tunnel_wall'].forEach((n) => {
+  PHOTO[n] = photo(n + '.jpg');
+  if (n !== 'grass') PHOTO[n + '_n'] = photo(n + '_n.jpg', false);
+});
+const photoMat = (n, extra = {}) => new THREE.MeshLambertMaterial({ map: PHOTO[n], normalMap: PHOTO[n + '_n'] || null, ...extra });
+// flat ground strip with UVs scaled so the texture repeats every `tile` metres
+function stripGeo(w, d, tile, y = 0) {
+  const g = new THREE.PlaneGeometry(w, d);
+  g.rotateX(-Math.PI / 2);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / tile, uv.getY(i) * d / tile);
+  g.translate(0, y, 0);
+  return g;
+}
+
+const TEX = {
+  floor: tileTex('#ffe3ef', '#f1c6da', 4),
+  wall: tileTex('#f7fbff', '#cfe3f5', 4, 0.04),
+  wallBlue: tileTex('#cfeaff', '#a9d2f0', 4),
+  lilac: tileTex('#e6d6ff', '#c9b2ee', 2),
+  mint: tileTex('#d4f7e8', '#a9e3cb', 2),
+  water: canvasTex(256, (g, s) => {
+    g.fillStyle = '#8fdcff'; g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 3;
+    for (let i = 0; i < 26; i++) {
+      const x = Math.random() * s, y = Math.random() * s;
+      g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + 20, y - 10, x + 40, y + 10, x + 60, y); g.stroke();
+    }
+  }),
+  siding: sidingTex(),
+  shingle: shingleTex(),
+  picket: picketTex(),
+  brick: brickTex(),
+  concrete: concreteTex(),
+  window: windowTex(),
+  door: doorTex(),
+  shutter: shutterTex(),
+  stucco: stuccoTex(),
+  garage: garageTex(),
+  goldenSky: makeSkyTexture('#5f6fb8', '#a99bcb', '#f1c79e', '#f6d9b8', true, '#ffd9a0'),
+  pinkSky: makeSkyTexture(),
+  greySky: makeSkyTexture('#c9ced8', '#dfe2e8', '#e9ebef', '#eef0f2', false),
+};
+TEX.picket.repeat.set(4, 1);
+
+
+// ---------------------------------------------------------------- level building helpers
+const colliders = [];   // THREE.Box3[] for the current level
+const TILE = 0.6;       // metres per texture tile repeat
+const MAT = {};
+function mat(name) {
+  if (!MAT[name]) MAT[name] = new THREE.MeshLambertMaterial({ map: TEX[name] });
+  return MAT[name];
+}
+let buildRoot = scene;  // where addBox puts meshes while a level is being built
+
+// Box with world-scaled UVs so tiles stay square on every face.
+function boxGeo(w, h, d, tile = TILE) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const uv = geo.attributes.uv;
+  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // px nx py ny pz nz
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) {
+    const i = f * 4 + k;
+    uv.setXY(i, uv.getX(i) * dims[f][0] / tile, uv.getY(i) * dims[f][1] / tile);
+  }
+  return geo;
+}
+
+// x,z = centre; y0 = bottom; returns mesh
+function addBox(x, y0, z, w, h, d, material, collide = true) {
+  const m = new THREE.Mesh(boxGeo(w, h, d), typeof material === 'string' ? mat(material) : material);
+  m.position.set(x, y0 + h / 2, z);
+  buildRoot.add(m);
+  if (collide) colliders.push(new THREE.Box3().setFromCenterAndSize(m.position, new THREE.Vector3(w, h, d)));
+  return m;
+}
+
+function makeMemory(pos) {
+  const g = new THREE.Group();
+  g.position.copy(pos);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.16), new THREE.MeshBasicMaterial({ color: 0xfff1a8 }));
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.18), new THREE.MeshBasicMaterial({ color: 0xffb8d9 }));
+  lid.position.y = 0.095;
+  const key = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 6, 12), new THREE.MeshBasicMaterial({ color: 0xc9a8ff }));
+  key.position.x = 0.14; key.rotation.y = Math.PI / 2;
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,240,170,0.9)'), depthWrite: false, fog: true }));
+  halo.scale.set(1.1, 1.1, 1);
+  g.add(box, lid, key, halo);
+  buildRoot.add(g);
+  return { group: g, key, base: pos.clone(), taken: false };
+}
+
+const clouds = [];
+function buildClouds(root, color = 'rgba(255,255,255,0.95)') {
+  clouds.length = 0;
+  const tex = glowTex(color);
+  for (let i = 0; i < 26; i++) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true, opacity: 0.85 }));
+    const r = 4 + rand() * 6;
+    s.scale.set(r * 1.8, r, 1);
+    s.position.set((rand() - 0.5) * 50, 9 + rand() * 8, (rand() - 0.5) * 50);
+    s.userData.v = 0.2 + rand() * 0.4;
+    root.add(s); clouds.push(s);
+  }
+}
+
+// ================================================================ LEVEL 1: the neighbourhood
+// One 48 m tile of street is built 3x3 times around you. When you cross a tile edge,
+// you and every one-of-a-kind object get shifted back by one tile, so the street never ends.
+
+// House parts in house-local space (front faces +z). [geometry, material, local matrices, tintedPerHouse]
+// Low single-storey ranch house: living space on the left, attached garage on the right, one hip roof.
+const HOUSE_COLORS = [0xf4a9b8, 0xf2b59c, 0xbfe38f, 0xf6e192, 0x93d6cf, 0xcdb8ec, 0xf8caa2, 0xb6e9c6, 0xa9c8f2];
+
+function hipRoof(a, b, h, r) {
+  // rectangle (±a, ±b) at y=0, ridge from (-r,h,0) to (r,h,0)
+  const P = { fl: [-a, 0, b], fr: [a, 0, b], bl: [-a, 0, -b], br: [a, 0, -b], rl: [-r, h, 0], rr: [r, h, 0] };
+  const tris = [
+    ['fl', 'fr', 'rr'], ['fl', 'rr', 'rl'],      // front slope
+    ['br', 'bl', 'rl'], ['br', 'rl', 'rr'],      // back slope
+    ['bl', 'fl', 'rl'], ['fr', 'br', 'rr'],      // hips
+    ['fl', 'bl', 'br'], ['fl', 'br', 'fr'],      // soffit underneath
+  ];
+  const pos = [], uv = [];
+  for (const t of tris) {
+    const [A, B, C] = t.map((k) => P[k]);
+    const n = new THREE.Vector3().crossVectors(new THREE.Vector3(...B).sub(new THREE.Vector3(...A)), new THREE.Vector3(...C).sub(new THREE.Vector3(...A)));
+    for (const p of [A, B, C]) {
+      pos.push(...p);
+      // project along the slope so shingle rows run along the eaves
+      if (Math.abs(n.x) > Math.abs(n.z)) uv.push(p[2] / 2.0, (a - Math.abs(p[0])) * 1.6 / 2.0);
+      else uv.push(p[0] / 2.0, (b - Math.abs(p[2])) * 1.6 / 2.0);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+function houseParts() {
+  const m4 = (x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0) =>
+    new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0, 'YXZ')), new THREE.Vector3(sx, sy, sz));
+  const lam = (o) => new THREE.MeshLambertMaterial(o);
+  const { halfW, halfD, wallH, roofH, over, doorX, garageX } = RANCH;
+  const stucco = photoMat('stucco');                                 // tinted per house
+  const trim = lam({ color: 0xfbf8f2 });
+  const roofMat = photoMat('shingles', { color: 0xc9a993, side: THREE.DoubleSide });
+  const brick = photoMat('brick');
+  const concrete = photoMat('concrete');
+  const glass = new THREE.MeshBasicMaterial({ map: TEX.window });
+  const door = lam({ map: TEX.door });
+  const garage = lam({ map: TEX.garage });
+  const bush = lam({ map: PHOTO.grass, color: 0x7fa86a });          // grass photo reads as dense leaves
+  const leaf = lam({ map: PHOTO.grass, color: 0x93b77a });
+
+  const a = halfW + over, b = halfD + over;
+  const roof = hipRoof(a, b, roofH, a - b);
+  roof.translate(0, wallH, 0);
+
+  // windows: [x, z, rotation, width, height, centreY]
+  const F = halfD, S = halfW;
+  const wins = [
+    [-3.2, F, 0, 1.9, 1.2, 1.45], [0.45, F, 0, 0.9, 1.0, 1.6],
+    [-2.6, -F, Math.PI, 1.2, 1.1, 1.5], [1.4, -F, Math.PI, 1.2, 1.1, 1.5],
+    [-S, 0, -Math.PI / 2, 1.1, 1.1, 1.5],
+  ];
+  const place = (cx, cz, ry, lx, ly, lz, sx = 1, sy = 1) => {
+    const v = new THREE.Vector3(lx, 0, lz).applyAxisAngle(new THREE.Vector3(0, 1, 0), ry);
+    return m4(cx + v.x, ly, cz + v.z, ry, sx, sy, 1);
+  };
+  const casing = [], glassM = [], sill = [];
+  for (const [x, z, r, w, h, y] of wins) {
+    casing.push(place(x, z, r, 0, y, 0.03, w + 0.2, h + 0.2));
+    glassM.push(place(x, z, r, 0, y, 0.065, w, h));
+    sill.push(place(x, z, r, 0, y - h / 2 - 0.08, 0.08, w + 0.35, 1));
+  }
+
+  return [
+    [boxGeo(halfW * 2 + 0.1, 0.25, halfD * 2 + 0.1, 1.5), concrete, [m4(0, 0.125, 0)]],                 // slab edge
+    [boxGeo(halfW * 2, wallH - 0.25, halfD * 2, 1.5), stucco, [m4(0, 0.25 + (wallH - 0.25) / 2, 0)], true], // walls
+    [roof, roofMat, [m4(0, 0, 0)]],
+    [new THREE.BoxGeometry(a * 2, 0.18, 0.05), trim, [m4(0, wallH - 0.05, b), m4(0, wallH - 0.05, -b)]],  // fascia
+    [new THREE.BoxGeometry(0.05, 0.18, b * 2), trim, [m4(a, wallH - 0.05, 0), m4(-a, wallH - 0.05, 0)]],
+    [new THREE.BoxGeometry(1, 1, 0.06), trim, casing],
+    [new THREE.BoxGeometry(1, 1, 0.02), glass, glassM],
+    [new THREE.BoxGeometry(1, 0.06, 0.14), trim, sill],
+    [new THREE.BoxGeometry(1.15, 2.25, 0.05), trim, [m4(doorX, 1.28, halfD + 0.02)]],                     // door casing
+    [new THREE.BoxGeometry(0.95, 2.05, 0.06), door, [m4(doorX, 1.27, halfD + 0.04)]],
+    [new THREE.BoxGeometry(2.8, 2.25, 0.05), trim, [m4(garageX, 1.12, halfD + 0.02)]],                    // garage
+    [new THREE.BoxGeometry(2.6, 2.1, 0.06), garage, [m4(garageX, 1.05, halfD + 0.045)]],
+    [new THREE.BoxGeometry(0.14, 0.24, 0.14), lam({ color: 0x3a3430 }), [m4(doorX + 0.75, 2.0, halfD + 0.1)]], // lantern
+    [boxGeo(1.6, 0.3, 1.1, 1.5), concrete, [m4(doorX, 0.15, halfD + 0.55)]],
+    [stripGeo(3.0, 4.8, 1.5, 0.012), concrete, [m4(garageX, 0, 5.4)]],                                   // driveway
+    [stripGeo(1.0, 3.7, 1.5, 0.012), concrete, [m4(doorX, 0, 5.95)]],                                     // front walk                               // stoop
+    [boxGeo(0.7, 1.9, 0.7, 1.4), brick, [m4(-2.6, wallH + 0.75, -0.9)]],                                   // chimney
+    [new THREE.SphereGeometry(0.5, 12, 8), bush, [
+      m4(-3.9, 0.35, halfD + 0.45, 0, 1.1, 0.75, 0.8), m4(-2.6, 0.35, halfD + 0.45, 0, 1.2, 0.8, 0.8),
+      m4(0.3, 0.33, halfD + 0.45, 0, 1.0, 0.7, 0.8), m4(-4.3, 0.33, -halfD - 0.45, 0, 1.1, 0.75, 0.8)]],
+    [new THREE.CylinderGeometry(0.12, 0.18, 2.6, 7), lam({ color: 0x5e4a3a }), [m4(-3.6, 1.3, 6.4), m4(-2.5, 1.3, -8)]],   // trees
+    [new THREE.SphereGeometry(1.0, 14, 10), leaf, [
+      m4(-3.6, 3.0, 6.4, 0, 1.4, 1.3, 1.4), m4(-3.0, 3.6, 6.1, 1, 0.9, 0.9, 0.9),
+      m4(-2.5, 3.2, -8, 0, 1.7, 1.5, 1.7), m4(-1.8, 3.9, -7.6, 1, 1.1, 1.0, 1.1)]],
+    [new THREE.BoxGeometry(0.1, 1.0, 0.1), lam({ color: 0x3b2f27 }), [m4(1.2, 0.5, 7.5)]],                 // mailbox
+    [new THREE.BoxGeometry(0.26, 0.24, 0.46), lam({ color: 0x8a8f96 }), [m4(1.2, 1.1, 7.5)]],
+    [picketFence(), lam({ map: TEX.picket, alphaTest: 0.5, side: THREE.DoubleSide }),
+      [m4(0, 0, -11.8, 0, 10, 1, 1), m4(5, 0, -7.9, Math.PI / 2, 7.8, 1, 1), m4(-5, 0, -7.9, Math.PI / 2, 7.8, 1, 1)]],
+  ];
+}
+function picketFence() {
+  const fence = new THREE.PlaneGeometry(1, 1.1);
+  fence.translate(0, 0.55, 0);
+  return fence;
+}
+// collision boxes in house-local space: [cx, y0, cz, w, h, d]
+const HOUSE_BOXES = [
+  [0, 0, 0, 9.2, 2.6, 6],
+  [0, 2.6, 0, 8.56, 0.43, 5.36], [0, 3.03, 0, 6.54, 0.43, 3.34], [0, 3.46, 0, 4.54, 0.44, 1.34],
+  [-2.6, 2.6, -0.9, 0.7, 2.0, 0.7],
+  [-1.2, 0, 3.55, 1.6, 0.3, 1.1],
+  [1.2, 0, 7.5, 0.26, 1.22, 0.46],
+  [-3.6, 0, 6.4, 0.3, 2.0, 0.3], [-3.6, 2.0, 6.4, 2.6, 2.4, 2.6],
+  [-2.5, 0, -8, 0.36, 2.0, 0.36], [-2.5, 2.0, -8, 3.0, 2.6, 3.0],
+  [0, 0, -11.8, 10, 1.1, 0.1], [5, 0, -7.9, 0.1, 1.1, 7.8], [-5, 0, -7.9, 0.1, 1.1, 7.8],
+];
+
+function buildNeighbourhood() {
+  const root = new THREE.Group();
+  buildRoot = root;
+  const W = NB.W;
+  const L = { name: 'neighbourhood', root, monster: stalker, uniques: [], uniqueBoxes: [], memories: [] };
+
+  // ground: photo grass everywhere, then asphalt roads, concrete sidewalks and curbs per tile
+  const ground = new THREE.Mesh(stripGeo(W * 5, W * 5, 3.0), photoMat('grass', { color: 0xc8e0a8 }));
+  ground.receiveShadow = true;
+  root.add(ground);
+  {
+    const H = W / 2, piece = H - 2.6;
+    const asphalt = photoMat('asphalt');
+    const concreteMat = photoMat('concrete');
+    const curbMat = photoMat('concrete', { color: 0xf2efe8 });
+    const parts = [
+      // [geometry, material, per-tile offsets [x, z, rotY]]
+      [stripGeo(W, 1.6, 1.5, 0.01), concreteMat, [[0, 3.4, 0], [0, -3.4, 0]]],
+      [stripGeo(H - 4.2, 1.6, 1.5, 0.01), concreteMat, [[3.4, (H + 4.2) / 2, 0, 1], [-3.4, (H + 4.2) / 2, 0, 1], [3.4, -(H + 4.2) / 2, 0, 1], [-3.4, -(H + 4.2) / 2, 0, 1]]],
+      [stripGeo(W, 5.2, 4.0, 0.02), asphalt, [[0, 0, 0]]],
+      [stripGeo(piece, 5.2, 4.0, 0.02), asphalt, [[0, (H + 2.6) / 2, Math.PI / 2], [0, -(H + 2.6) / 2, Math.PI / 2]]],
+      [boxGeo(piece, 0.1, 0.14, 1.5), curbMat, [[(H + 2.6) / 2, 2.67, 0], [-(H + 2.6) / 2, 2.67, 0], [(H + 2.6) / 2, -2.67, 0], [-(H + 2.6) / 2, -2.67, 0],
+                                                [2.67, (H + 2.6) / 2, Math.PI / 2], [-2.67, (H + 2.6) / 2, Math.PI / 2], [2.67, -(H + 2.6) / 2, Math.PI / 2], [-2.67, -(H + 2.6) / 2, Math.PI / 2]]],
+    ];
+    const m = new THREE.Matrix4();
+    for (const [geo, material, spots] of parts) {
+      const im = new THREE.InstancedMesh(geo, material, spots.length * 9);
+      let n = 0;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [x, z, ry, swap] of spots) {
+        // sidewalk pieces along z are built along x and turned 90°
+        const rot = swap ? Math.PI / 2 : ry;
+        m.makeRotationY(rot).setPosition(x + i * W, geo === parts[4][0] ? 0.05 : 0, z + j * W);
+        im.setMatrixAt(n++, m);
+      }
+      im.computeBoundingSphere(); im.receiveShadow = true;
+      root.add(im);
+    }
+  }
+  colliders.push(new THREE.Box3(new THREE.Vector3(-500, -1, -500), new THREE.Vector3(500, 0, 500)));
+
+  // house placements in one tile: two rows facing the street at z = 0
+  const base = [];
+  for (const x of [9, 19, -19, -9]) { base.push([x, 12, Math.PI]); base.push([x, -12, 0]); }
+  const houses = [];
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    for (const [x, z, r] of base) {
+      houses.push(new THREE.Matrix4().compose(new THREE.Vector3(x + i * W, 0, z + j * W),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r, 0)), new THREE.Vector3(1, 1, 1)));
+    }
+  }
+  const tmpM = new THREE.Matrix4();
+  const tint = houses.map(() => new THREE.Color(pick(HOUSE_COLORS)));
+  for (const [geo, material, locals, tinted] of houseParts()) {
+    const im = new THREE.InstancedMesh(geo, material, houses.length * locals.length);
+    let k = 0;
+    houses.forEach((hm, hi) => { for (const lm of locals) { if (tinted) im.setColorAt(k, tint[hi]); im.setMatrixAt(k++, tmpM.multiplyMatrices(hm, lm)); } });
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    im.castShadow = true; im.receiveShadow = true;
+    root.add(im);
+  }
+  for (const hm of houses) for (const [cx, y0, cz, w, h, d] of HOUSE_BOXES) {
+    colliders.push(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(cx, y0 + h / 2, cz), new THREE.Vector3(w, h, d)).applyMatrix4(hm));
+  }
+
+  // tall streetlights with an arm reaching over the road
+  const lampSpots = [];
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    for (const [x, z, ry] of [[14, 4.5, 0], [-4, 4.5, 0], [4, -4.5, Math.PI], [-14, -4.5, Math.PI], [4.5, -16, Math.PI / 2]]) {
+      lampSpots.push([x + i * W, z + j * W, ry]);
+    }
+  }
+  const poleGeo = new THREE.CylinderGeometry(0.08, 0.12, 7.5, 8); poleGeo.translate(0, 3.75, 0);
+  const armGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.0, 6); armGeo.rotateX(Math.PI / 2); armGeo.translate(0, 7.3, -1.0);
+  const headGeo = new THREE.BoxGeometry(0.35, 0.14, 0.7); headGeo.translate(0, 7.25, -2.1);
+  const steel = new THREE.MeshLambertMaterial({ color: 0xb8b4ae });
+  for (const [geo, m] of [[poleGeo, steel], [armGeo, steel], [headGeo, new THREE.MeshLambertMaterial({ color: 0x8d8a86 })]]) {
+    const im = new THREE.InstancedMesh(geo, m, lampSpots.length);
+    lampSpots.forEach(([x, z, ry], n) => im.setMatrixAt(n, tmpM.makeRotationY(ry).setPosition(x, 0, z)));
+    im.computeBoundingSphere(); im.castShadow = true;
+    root.add(im);
+  }
+  for (const [x, z] of lampSpots) colliders.push(new THREE.Box3(new THREE.Vector3(x - 0.12, 0, z - 0.12), new THREE.Vector3(x + 0.12, 7.5, z + 0.12)));
+
+  // ---- one-of-a-kind things: music boxes, crate stacks, home
+  const centreTile = houses.slice(4 * 8, 5 * 8);   // i=0, j=0 tile
+  const home = centreTile[0];                       // the house at (9, 12)
+  const homePos = new THREE.Vector3().setFromMatrixPosition(home);
+  // Level 1 is inescapable: no music boxes and no exit. The only way out is letting it catch you.
+  L.exitPoint = new THREE.Vector3(0, -100, 0);         // unreachable
+  L.exitGlow = new THREE.MeshBasicMaterial();
+  L.exitMaxOpacity = 0;
+  L.uniquePoints = [];
+  L.caughtNext = 'tunnel';
+  L.tvColour = true;
+  L.hudText = 'there is no way out';
+
+  // start in the street in front of home, looking down the road
+  L.start = new THREE.Vector3(homePos.x, 0, 1.5);
+  L.startYaw = -Math.PI / 2;
+  L.intro = ['the street goes on forever.', 'there is no way out.'];
+  L.exitText = [];
+
+  L.wrap = () => {
+    camera.getWorldPosition(_head);
+    let dx = 0, dz = 0;
+    if (_head.x > W / 2) dx = -W; else if (_head.x < -W / 2) dx = W;
+    if (_head.z > W / 2) dz = -W; else if (_head.z < -W / 2) dz = W;
+    if (!dx && !dz) return;
+    rig.position.x += dx; rig.position.z += dz;
+    L.monster.group.position.x += dx; L.monster.group.position.z += dz;
+    for (const o of L.uniques) { o.position.x += dx; o.position.z += dz; }
+    for (const m of L.memories) { m.base.x += dx; m.base.z += dz; }
+    for (const p of L.uniquePoints) { p.x += dx; p.z += dz; }
+    const v = new THREE.Vector3(dx, 0, dz);
+    for (const b of L.uniqueBoxes) b.translate(v);
+    rig.updateMatrixWorld(true);
+  };
+  L.placeMonsterFar = (minDist) => {
+    camera.getWorldPosition(_head);
+    const a = rand() * Math.PI * 2;
+    L.monster.group.position.set(_head.x + Math.cos(a) * (minDist + 4), 0, _head.z + Math.sin(a) * (minDist + 4));
+  };
+  L.clampMonster = (p) => p;
+  L.env = () => {
+    scene.background = TEX.goldenSky;
+    scene.fog = new THREE.Fog(0xf0caa4, 12, 62);
+    hemi.color.set(0xdcd6ec); hemi.groundColor.set(0x8a7d55);
+    L.hemiBase = 1.2;
+    sun.color.set(0xffc58f); sun.intensity = 3.0; sun.castShadow = true;
+    L.sunOffset = [26, 9, -14];   // low, from down the street toward the sunset glow
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
+  };
+  L.next = 'pool';
+  buildRoot = scene;
+  return L;
+}
+
+// ================================================================ THE TUNNEL (after it catches you)
+// A long bare concrete underpass, pitch dark except for the light you carry. Nothing hunts you here.
+// At the far end is a wooden door; opening it floods everything with white light and takes you on.
+function buildTunnel() {
+  const root = new THREE.Group();
+  buildRoot = root;
+  const L = { name: 'tunnel', root, monster: null, uniques: [], uniqueBoxes: [], memories: [] };
+  const Wd = 2.8, Ht = 2.4, Len = 80, Tk = 0.4;
+  // Darren's concrete photo; mirrored repeats hide the seams of a non-tiling photo
+  PHOTO.tunnel_wall.wrapS = PHOTO.tunnel_wall.wrapT = PHOTO.tunnel_wall_n.wrapS = PHOTO.tunnel_wall_n.wrapT = THREE.MirroredRepeatWrapping;
+  const wallMat = photoMat('tunnel_wall');
+  const ceilMat = photoMat('tunnel_wall', { color: 0xb8b8b8 });
+  const floorMat = photoMat('culvert_floor');
+  const z0 = 1.5, zEnd = z0 - Len, zc = (z0 + zEnd) / 2;
+  // boxGeo tiles at the given size: one 2.4 m form panel per texture repeat
+  const box = (x, y0, z, w, h, d, m, tile) => {
+    const mesh = new THREE.Mesh(boxGeo(w, h, d, tile), m);
+    mesh.position.set(x, y0 + h / 2, z);
+    root.add(mesh);
+    colliders.push(new THREE.Box3().setFromCenterAndSize(mesh.position, new THREE.Vector3(w, h, d)));
+    return mesh;
+  };
+  box(0, -0.5, zc, Wd + 2 * Tk, 0.5, Len + 1, floorMat, 2.0);                        // dirt floor
+  box(0, Ht, zc, Wd + 2 * Tk, Tk, Len + 1, ceilMat, 1.6);                            // ceiling slab
+  box(-Wd / 2 - Tk / 2, 0, zc, Tk, Ht, Len + 1, wallMat, 1.6);                       // left wall
+  box(Wd / 2 + Tk / 2, 0, zc, Tk, Ht, Len + 1, wallMat, 1.6);                        // right wall
+  box(0, 0, z0 + Tk / 2, Wd, Ht, Tk, wallMat, 1.6);                                  // behind you: bricked off
+  box(-Wd / 2 + 0.09, 0, zc, 0.18, 0.22, Len + 1, ceilMat, 0.6);                     // low ledges along both walls
+  box(Wd / 2 - 0.09, 0, zc, 0.18, 0.22, Len + 1, ceilMat, 0.6);
+
+  // far end: concrete wall with a rusted steel door in it
+  box(0, 0, zEnd - Tk / 2, Wd, Ht, Tk, wallMat, 1.6);
+  // one of Darren's red-rimmed eyes, cut out as a see-through PNG and stuck on the concrete.
+  // None near where you wake; then more and more until the walls, ceiling and end wall by the door are covered.
+  // The tunnel itself is black and white (see grey() below); only the eyes keep their red.
+  L.tvColour = true;
+  const eyeTex = photo('tunnel_eye.png');
+  eyeTex.wrapS = eyeTex.wrapT = THREE.ClampToEdgeWrapping;
+  const eyeMat = new THREE.MeshLambertMaterial({ map: eyeTex, transparent: true, alphaTest: 0.05, depthWrite: false,
+    emissive: 0xffffff, emissiveMap: eyeTex, emissiveIntensity: 0.12,          // a faint glow, so they show just past the torch
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });   // double-sided so mirrored copies show
+  const EYE_ASPECT = 436 / 250;
+  const eyeGeo = new THREE.PlaneGeometry(1, 1 / EYE_ASPECT);
+  const eyeMats = [];                               // one instanced mesh for all of them (hundreds of eyes, one draw call)
+  const placed = [];
+  const _e = new THREE.Object3D();
+  const addEye = (x, y, z, w, rx, ry, rz, check = true) => {
+    if (check) for (const p of placed) if (p.x === x && Math.abs(p.z - z) < (p.w + w) * 0.4 && Math.abs(p.y - y) < (p.w + w) * 0.4 / EYE_ASPECT) return;
+    _e.position.set(x, y, z);
+    _e.rotation.set(rx, ry, rz);
+    _e.scale.set(rand() < 0.5 ? -w : w, w, 1);     // half of them mirrored, so they look both ways
+    _e.updateMatrix();
+    eyeMats.push(_e.matrix.clone());
+    placed.push({ x, y, z, w });
+  };
+  const eyesFrom = z0 - 9;                         // only the first few metres are bare
+  for (let z = eyesFrom; z > zEnd + 0.4; ) {
+    const t = (eyesFrom - z) / (eyesFrom - zEnd);  // 0 at the first eyes, 1 at the door
+    const perStep = 2 + Math.floor(Math.pow(t, 1.4) * 16);
+    for (let k = 0; k < perStep; k++) {
+      const side = rand() < 0.5 ? -1 : 1;
+      const w = 0.16 + rand() * (0.18 + t * 0.3);
+      addEye(side * (Wd / 2 - 0.005), 0.3 + rand() * 1.95, z - rand() * 0.6, w, 0, side * -Math.PI / 2, (rand() - 0.5) * 0.3);
+    }
+    const ceil = t > 0.4 ? Math.floor(t * 4 * rand() + t) : 0;   // past halfway they creep onto the ceiling too
+    for (let k = 0; k < ceil; k++) {
+      const w = 0.2 + rand() * 0.3;
+      addEye((rand() - 0.5) * (Wd - w), Ht - 0.005, z - rand() * 0.6, w, Math.PI / 2, 0, rand() * Math.PI * 2, false);
+    }
+    z -= 4.5 * Math.pow(1 - t, 1.8) + 0.35;        // spacing shrinks from ~5 m to a third of a metre
+  }
+  // the end wall around the door is crowded with them
+  for (let i = 0; i < 160; i++) {
+    const w = 0.14 + rand() * 0.28, x = (rand() - 0.5) * (Wd - w), y = 0.25 + rand() * 2.05;
+    if (x + w / 2 > -0.15 && x - w / 2 < 0.95 && y < 2.1) continue;            // keep the door itself clear
+    addEye(x, y, zEnd + 0.005, w, 0, 0, (rand() - 0.5) * 0.4, false);
+  }
+  const eyes = new THREE.InstancedMesh(eyeGeo, eyeMat, eyeMats.length);
+  eyeMats.forEach((m, i) => eyes.setMatrixAt(i, m));
+  eyes.frustumCulled = false;
+  root.add(eyes);
+  L.eyeCount = eyeMats.length;
+
+  // floating eyes: they hang in the dark until you pass, then wake up and follow you down the tunnel,
+  // always turned to stare at you. They drift a little slower than you can move, so you can outrun them for a moment.
+  const floaters = [];
+  for (let i = 0; i < 16; i++) {
+    const e = new THREE.Mesh(eyeGeo, eyeMat);
+    const w = 0.22 + rand() * 0.22;
+    e.scale.set(rand() < 0.5 ? -w : w, w, 1);
+    e.position.set((rand() - 0.5) * (Wd - 0.8), 0.7 + rand() * 1.4, z0 - 8 - i * ((Len - 14) / 16) - rand() * 3);
+    root.add(e);
+    floaters.push({ mesh: e, awake: false, ang: rand() * Math.PI * 2, rad: 1.3 + rand() * 1.6, h: (rand() - 0.5) * 0.9,
+      spd: 1.4 + rand() * 1.0, phase: rand() * 10, vel: new THREE.Vector3() });
+  }
+  L.floaters = floaters;
+  const _head2 = new THREE.Vector3(), _tgt = new THREE.Vector3();
+  L.update = (dt, time) => {
+    camera.getWorldPosition(_head2);
+    for (const f of floaters) {
+      const p = f.mesh.position;
+      if (!f.awake && Math.abs(p.z - _head2.z) < 5) f.awake = true;
+      if (f.awake) {
+        // circle loosely around you, mostly beside and behind, bobbing up and down
+        const a = f.ang + Math.sin(time * 0.3 + f.phase) * 1.2;
+        _tgt.set(_head2.x + Math.sin(a) * f.rad * 0.45, _head2.y + f.h + Math.sin(time * 1.3 + f.phase) * 0.15, _head2.z + Math.abs(Math.cos(a)) * f.rad + 0.4);
+        _tgt.x = clamp(_tgt.x, -Wd / 2 + 0.25, Wd / 2 - 0.25);
+        _tgt.y = clamp(_tgt.y, 0.35, Ht - 0.25);
+        f.vel.subVectors(_tgt, p);
+        const d = f.vel.length(), max = f.spd * dt;
+        if (d > max) f.vel.multiplyScalar(max / d);
+        p.add(f.vel);
+      } else {
+        p.y += Math.sin(time * 1.1 + f.phase) * 0.002;           // asleep: just hanging there
+      }
+      f.mesh.lookAt(_head2);                                    // always staring at you
+    }
+  };
+
+  // Darren's wooden door photo, hinged on the right (handle on the left) so it swings open towards you
+  const doorHinge = new THREE.Group();
+  doorHinge.position.set(0.9, 1.0, zEnd + 0.04);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.0, 0.06), new THREE.MeshLambertMaterial({ map: photo('tunnel_door.jpg') }));
+  door.position.x = -0.5;
+  doorHinge.add(door);
+  root.add(doorHinge);
+  // behind the door: pure white light, hidden until it opens
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
+  const doorway = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.0), lightMat);
+  doorway.position.set(0.4, 1.0, zEnd + 0.004);
+  doorway.visible = false;
+  root.add(doorway);
+  // a big soft glow that spills out of the doorway and swells until it fills your view
+  const glowTex = canvasTexWH(256, 256, (g) => {
+    const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,250,0.6)'); gr.addColorStop(1, 'rgba(255,255,240,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  }, false);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false, fog: false }));
+  glow.position.set(0.4, 1.0, zEnd + 0.3);
+  glow.renderOrder = 10;
+  root.add(glow);
+  const doorLight = new THREE.PointLight(0xfffdf4, 0, 30, 1.2);
+  doorLight.position.set(0.4, 1.0, zEnd + 0.6);
+  root.add(doorLight);
+  // called every frame while leaving: door swings open, light pours out, the screen burns white
+  L.stepExit = (t) => {
+    const open = Math.min(t / 0.7, 1);
+    doorHinge.rotation.y = (1 - Math.pow(1 - open, 3)) * 1.75;
+    doorway.visible = t > 0.02;
+    doorLight.intensity = 6 + t * t * 60;
+    const s = 3 + Math.pow(t, 2.2) * 30;
+    glow.scale.set(s, s, 1);
+    glow.material.opacity = Math.min(1, t * 1.2);
+  };
+  L.exitFadeAt = 0.9;    // white-out starts once the door is open
+  L.exitHold = 3.0;
+
+  // a cable sagging between hooks along the left wall
+  const pts = [];
+  for (let z = z0 - 0.5; z > zEnd + 0.5; z -= 0.5) {
+    const span = 6, t = (((z0 - 0.5 - z) % span) + span) % span / span;
+    pts.push(new THREE.Vector3(-Wd / 2 + 0.06, 2.05 - Math.sin(t * Math.PI) * 0.45, z));
+  }
+  const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 3, 0.012, 5), new THREE.MeshLambertMaterial({ color: 0x111111 }));
+  root.add(cable);
+
+  // black and white: everything in the tunnel is drawn in greyscale except the eyes (and the white light behind the door)
+  const grey = (m) => {
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>',
+        '#include <dithering_fragment>\n  gl_FragColor.rgb = vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)));');
+    };
+    m.customProgramCacheKey = () => 'grey';
+  };
+  root.traverse((o) => { if (o.isMesh && o.material !== eyeMat && o.material.map !== glowTex && o.material !== lightMat) grey(o.material); });
+  L.exitPoint = new THREE.Vector3(0.4, 1.1, zEnd + 0.4);
+  L.exitAlways = true;
+  L.exitGlow = new THREE.MeshBasicMaterial();   // no light any more
+  L.exitMaxOpacity = 0;
+  L.start = new THREE.Vector3(0, 0, 0);
+  L.startYaw = 0;           // looking down -z, into the dark
+  L.intro = ['it let you go.', 'keep walking.'];
+  L.exitText = [];
+  L.hudText = '';
+  L.wrap = () => {};
+  L.placeMonsterFar = () => {};
+  L.clampMonster = (p) => p;
+  L.flashlight = true;
+  L.env = () => {
+    scene.background = new THREE.Color(0x000000);
+    scene.fog = new THREE.Fog(0x000000, 4, 26);
+    hemi.color.set(0x6c6c74); hemi.groundColor.set(0x0c0c0e);
+    L.hemiBase = 0.25;
+    sun.intensity = 0; sun.castShadow = false;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+  };
+  L.next = 'pool';
+  buildRoot = scene;
+  return L;
+}
+
+
+// ================================================================ LEVEL 2: the pool maze
+const N = 5, S = 6, HALF = (N * S) / 2;
+const cellCenter = (cx, cz) => new THREE.Vector3(-HALF + (cx + 0.5) * S, 0, -HALF + (cz + 0.5) * S);
+
+function buildPoolLevel() {
+  const root = new THREE.Group();
+  buildRoot = root;
+  const L = { name: 'pool', root, monster: watcher, uniques: [], uniqueBoxes: [], memories: [] };
+
+  addBox(0, -1, 0, N * S + 2, 1, N * S + 2, 'floor');
+  const OH = 5, OT = 0.5;
+  addBox(0, 0, -HALF - OT / 2, N * S + OT * 2, OH, OT, 'wallBlue');
+  addBox(0, 0, HALF + OT / 2, N * S + OT * 2, OH, OT, 'wallBlue');
+  addBox(-HALF - OT / 2, 0, 0, OT, OH, N * S, 'wallBlue');
+  addBox(HALF + OT / 2, 0, 0, OT, OH, N * S, 'wallBlue');
+
+  // maze (recursive backtracker) with extra loops so it never feels like a dead end chase
+  const open = new Set();
+  const key = (a, b) => (a < b ? a + ':' + b : b + ':' + a);
+  const id = (cx, cz) => cz * N + cx;
+  const seen = new Set([0]);
+  const stack = [[0, 0]];
+  while (stack.length) {
+    const [cx, cz] = stack[stack.length - 1];
+    const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .map(([dx, dz]) => [cx + dx, cz + dz])
+      .filter(([x, z]) => x >= 0 && z >= 0 && x < N && z < N && !seen.has(id(x, z)));
+    if (!nb.length) { stack.pop(); continue; }
+    const [nx, nz] = pick(nb);
+    open.add(key(id(cx, cz), id(nx, nz)));
+    seen.add(id(nx, nz));
+    stack.push([nx, nz]);
+  }
+  for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
+    if (cx < N - 1 && rand() < 0.3) open.add(key(id(cx, cz), id(cx + 1, cz)));
+    if (cz < N - 1 && rand() < 0.3) open.add(key(id(cx, cz), id(cx, cz + 1)));
+  }
+
+  const WH = 3.4, WT = 0.4, GAP = 2.0, LINTEL = 2.5;
+  function wallSeg(isOpen, cxw, czw, alongX) {
+    const Lw = S - WT;
+    const mk = (off, len, y0, h) => alongX
+      ? addBox(cxw + off, y0, czw, len, h, WT, 'wall')
+      : addBox(cxw, y0, czw + off, WT, h, len, 'wall');
+    if (!isOpen) { mk(0, Lw, 0, WH); return; }
+    const side = (Lw - GAP) / 2;
+    mk(-(GAP / 2 + side / 2), side, 0, WH);
+    mk(GAP / 2 + side / 2, side, 0, WH);
+    mk(0, GAP, LINTEL, WH - LINTEL);
+  }
+  for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
+    const c = cellCenter(cx, cz);
+    if (cx < N - 1) wallSeg(open.has(key(id(cx, cz), id(cx + 1, cz))), c.x + S / 2, c.z, false);
+    if (cz < N - 1) wallSeg(open.has(key(id(cx, cz), id(cx, cz + 1))), c.x, c.z + S / 2, true);
+  }
+  for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) addBox(-HALF + i * S, 0, -HALF + j * S, 0.6, WH + 0.3, 0.6, 'wallBlue');
+
+  const cells = [];
+  for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
+    if ((cx === 0 && cz === 0) || (cx === N - 1 && cz === N - 1)) continue;
+    cells.push([cx, cz]);
+  }
+  cells.sort(() => rand() - 0.5);
+  cells.slice(0, T.memories).forEach(([cx, cz], i) => L.memories.push(buildMemorySite(cellCenter(cx, cz), i)));
+  cells.slice(T.memories).forEach(([cx, cz], i) => {
+    const c = cellCenter(cx, cz);
+    const r = i % 4;
+    if (r === 0 || r === 1) buildPool(c);
+    else if (r === 2) doorFrame(c, pick([0xbfe6ff, 0xffd1e8, 0xd9ffe9]), pick([0, Math.PI / 2]));
+    else for (let s = 0; s < 4; s++) addBox(c.x - 1.2 + s * 0.8, 0, c.z, 0.8, 0.4 + s * 0.4, 2, s % 2 ? 'mint' : 'lilac');
+  });
+  buildPool(cellCenter(0, 0).add(new THREE.Vector3(1.2, 0, 1.2)), 1.6);
+
+  const door = doorFrame(cellCenter(N - 1, N - 1).add(new THREE.Vector3(0, 0, 1.6)), 0xd8d0e0, Math.PI);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,255,255,1)'), depthWrite: false, transparent: true, opacity: 0 }));
+  glow.scale.set(3, 3.6, 1);
+  glow.position.set(0, 1.2, -0.2);
+  door.group.add(glow);
+  door.group.updateMatrixWorld(true);
+  L.exitPoint = door.group.localToWorld(new THREE.Vector3(0, 1.1, 0));
+  L.exitGlow = glow.material;
+  L.exitMaxOpacity = 0.75;
+  L.exitPanel = door.panel;
+  buildClouds(root);
+
+  L.start = cellCenter(0, 0);
+  L.startYaw = Math.atan2(-1, -1);
+  L.intro = ['find the 5 music boxes. listen for them.', 'it only moves when you are not looking.'];
+  L.exitText = ['the door is open.', 'it is faster now.'];
+  L.wrap = () => {};
+  L.placeMonsterFar = (minDist) => {
+    camera.getWorldPosition(_head);
+    for (let tries = 0; tries < 50; tries++) {
+      const c = cellCenter(Math.floor(rand() * N), Math.floor(rand() * N));
+      c.x += (rand() - 0.5) * 3; c.z += (rand() - 0.5) * 3;
+      if (Math.hypot(c.x - _head.x, c.z - _head.z) > minDist) { L.monster.group.position.set(c.x, 0, c.z); return; }
+    }
+    L.monster.group.position.set(HALF - 3, 0, HALF - 3);
+  };
+  L.clampMonster = (p) => { p.x = clamp(p.x, -HALF + 1, HALF - 1); p.z = clamp(p.z, -HALF + 1, HALF - 1); return p; };
+  L.env = () => {
+    scene.background = TEX.pinkSky;
+    scene.fog = new THREE.Fog(0xf6dcea, 7, 36);
+    hemi.color.set(0xfff6fc); hemi.groundColor.set(0xe6c8f0);
+    L.hemiBase = 2.1;
+    sun.color.set(0xffeef6); sun.intensity = 0.9; sun.castShadow = false;
+    renderer.toneMapping = THREE.NoToneMapping;
+  };
+  L.next = 'end';
+  buildRoot = scene;
+  return L;
+}
+
+function buildMemorySite(c, i) {
+  const topH = [1.2, 1.8, 2.4][i % 3];
+  const dir = pick([[1, 0], [-1, 0], [0, 1], [0, -1]]);
+  addBox(c.x, 0, c.z, 1.6, topH, 1.6, 'lilac');
+  const steps = Math.round(topH / 0.6) - 1;
+  for (let s = 1; s <= steps; s++) {
+    const h = topH - s * 0.6;
+    addBox(c.x + dir[0] * (0.8 + s * 0.6 - 0.3), 0, c.z + dir[1] * (0.8 + s * 0.6 - 0.3),
+      dir[0] ? 0.6 : 1.2, h, dir[1] ? 0.6 : 1.2, 'mint');
+  }
+  return makeMemory(new THREE.Vector3(c.x, topH + 0.55, c.z));
+}
+
+function buildPool(c, size = 3) {
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
+    new THREE.MeshLambertMaterial({ map: TEX.water.clone(), transparent: true, opacity: 0.7 }));
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(c.x, 0.012, c.z);
+  water.material.map.repeat.set(size / 2, size / 2);
+  water.userData.water = true;
+  buildRoot.add(water);
+  const t = 0.18, h = 0.15;
+  addBox(c.x, 0, c.z - size / 2 - t / 2, size + 2 * t, h, t, 'wall');
+  addBox(c.x, 0, c.z + size / 2 + t / 2, size + 2 * t, h, t, 'wall');
+  addBox(c.x - size / 2 - t / 2, 0, c.z, t, h, size, 'wall');
+  addBox(c.x + size / 2 + t / 2, 0, c.z, t, h, size, 'wall');
+}
+
+function doorFrame(c, color, rotY) {
+  const g = new THREE.Group();
+  const fm = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const pm = new THREE.MeshLambertMaterial({ color });
+  const Lp = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.3, 0.2), fm); Lp.position.set(-0.6, 1.15, 0);
+  const R = Lp.clone(); R.position.x = 0.6;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.15, 0.2), fm); top.position.y = 2.3;
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.2, 0.08), pm); panel.position.y = 1.1;
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), new THREE.MeshLambertMaterial({ color: 0xffe08a }));
+  knob.position.set(0.38, 1.0, 0.06);
+  g.add(Lp, R, top, panel, knob);
+  g.position.set(c.x, 0, c.z);
+  g.rotation.y = rotY;
+  buildRoot.add(g);
+  g.updateMatrixWorld(true);
+  colliders.push(new THREE.Box3().setFromObject(g));
+  return { group: g, panel };
+}
+
+// ================================================================ monsters
+// Level 2: tall pale smiling figure
+const watcher = (() => {
+  const g = new THREE.Group();
+  const skin = new THREE.MeshBasicMaterial({ color: 0xfbf1f4 });
+  const cloth = new THREE.MeshLambertMaterial({ color: 0xf3c9dc });
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 1.3, 10), cloth); torso.position.y = 1.75;
+  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 1.15, 6), skin); legL.position.set(-0.1, 0.57, 0);
+  const legR = legL.clone(); legR.position.x = 0.1;
+  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.03, 1.6, 6), skin); armL.position.set(-0.3, 1.5, 0); armL.rotation.z = 0.08;
+  const armR = armL.clone(); armR.position.x = 0.3; armR.rotation.z = -0.08;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.35, 6), skin); neck.position.y = 2.55;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), new THREE.MeshBasicMaterial({ map: faceTex() }));
+  head.position.y = 2.9;
+  head.rotation.y = -Math.PI / 2;
+  g.add(torso, legL, legR, armL, armR, neck, head);
+  g.visible = false;
+  scene.add(g);
+  return { group: g, headY: 2.6, scareY: 2.8, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99 };
+})();
+
+// Level 1: armless black figure made of TV static, with two pale staring eyes
+const staticMat = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 } },
+  vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    precision highp float;
+    uniform float time;
+    float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    void main(){
+      vec2 cell = floor(gl_FragCoord.xy / 2.0);
+      float n = hash(cell + floor(time * 24.0) * vec2(7.13, 3.71));
+      float roll = 0.75 + 0.25 * sin(gl_FragCoord.y * 0.35 - time * 30.0);
+      float v = n * n * 0.42 * roll;
+      gl_FragColor = vec4(vec3(v), 1.0);
+    }`,
+});
+const stalker = (() => {
+  const g = new THREE.Group();
+  const add = (geo, x, y, z) => { const m = new THREE.Mesh(geo, staticMat); m.position.set(x, y, z); g.add(m); return m; };
+  add(new THREE.CylinderGeometry(0.06, 0.045, 1.0, 8), -0.11, 0.5, 0);
+  add(new THREE.CylinderGeometry(0.06, 0.045, 1.0, 8), 0.11, 0.5, 0);
+  add(new THREE.CapsuleGeometry(0.2, 0.75, 6, 12), 0, 1.45, 0).scale.set(1, 1, 0.7);   // armless torso
+  add(new THREE.CylinderGeometry(0.05, 0.06, 0.25, 8), 0, 2.0, 0);
+  const head = add(new THREE.SphereGeometry(0.2, 16, 12), 0, 2.27, 0);
+  head.scale.set(0.92, 1.15, 0.95);
+  const eyeMat = new THREE.MeshBasicMaterial({ map: eyeTex(), transparent: true, alphaTest: 0.05, fog: false });
+  for (const x of [-0.064, 0.064]) {
+    const e = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.15), eyeMat);
+    e.position.set(x * 1.1, 2.3, 0.225);
+    e.rotation.y = x * 2.5; e.renderOrder = 2;
+    g.add(e);
+  }
+  g.visible = false;
+  scene.add(g);
+  return { group: g, headY: 2.2, scareY: 2.15, active: false, timer: 0, stepTimer: 0, seen: false, dist: 99 };
+})();
+
+let L = null; // current level
+
+// ---------------------------------------------------------------- hands / controllers
+const hands = [0, 1].map((i) => {
+  const grip = renderer.xr.getControllerGrip(i);
+  rig.add(grip);
+  const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), new THREE.MeshLambertMaterial({ color: 0xfff0f6 }));
+  mitt.scale.set(1, 0.7, 1.35);
+  grip.add(mitt);
+  const h = {
+    grip, mitt, has: false, gamepad: null, handedness: '',
+    local: new THREE.Vector3(), prevLocal: new THREE.Vector3(), world: new THREE.Vector3(),
+    stuck: false, normal: new THREE.Vector3(), hud: null,
+  };
+  grip.addEventListener('connected', (e) => {
+    h.has = true; h.gamepad = e.data.gamepad; h.handedness = e.data.handedness;
+    h.prevLocal.copy(grip.position); h.stuck = false;
+    if (h.handedness === 'left') attachWristHud(h);
+  });
+  grip.addEventListener('disconnected', () => { h.has = false; h.stuck = false; });
+  return h;
+});
+
+function haptic(h, strength, ms) {
+  const a = h.gamepad && h.gamepad.hapticActuators && h.gamepad.hapticActuators[0];
+  if (a && a.pulse) a.pulse(clamp(strength, 0, 1), ms);
+}
+
+// ---------------------------------------------------------------- text panels
+function textPanel(w, h, px = 512) {
+  const c = document.createElement('canvas');
+  c.width = px; c.height = Math.round(px * h / w);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, fog: false }));
+  mesh.renderOrder = 10;
+  const set = (lines, color = '#7a5f92') => {
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    if (!lines.length) { tex.needsUpdate = true; return; }
+    g.fillStyle = 'rgba(255,246,251,0.85)';
+    g.beginPath(); g.roundRect(4, 4, c.width - 8, c.height - 8, 24); g.fill();
+    g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const fs = Math.floor(c.height / (lines.length + 1.2));
+    g.font = `${Math.min(fs, 54)}px Trebuchet MS, sans-serif`;
+    lines.forEach((l, i) => g.fillText(l, c.width / 2, (c.height * (i + 1)) / (lines.length + 1)));
+    tex.needsUpdate = true;
+  };
+  return { mesh, set };
+}
+
+const banner = textPanel(1.6, 0.6, 1024);
+banner.mesh.position.set(0, 0, -1.4);
+camera.add(banner.mesh);
+let bannerTimer = 0;
+function say(lines, secs = 5, color) {
+  banner.set(lines, color); bannerTimer = secs;
+  hudEl.textContent = lines.join('\n');
+}
+
+function attachWristHud(h) {
+  if (h.hud) return;
+  h.hud = textPanel(0.14, 0.06, 256);
+  h.hud.mesh.position.set(0, 0.05, 0.05);
+  h.hud.mesh.rotation.x = -Math.PI / 3;
+  h.grip.add(h.hud.mesh);
+  updateCount();
+}
+
+// fade sphere (white-out / red flash)
+// a camera-mounted light, like a phone torch / camera flash, used only in the tunnel
+const flashlight = new THREE.SpotLight(0xf2f0ff, 14, 30, 0.75, 0.55, 1.3);
+flashlight.position.set(0.05, -0.05, 0);
+flashlight.target.position.set(0, -0.1, -1);
+flashlight.visible = false;
+camera.add(flashlight, flashlight.target);
+
+const fade = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, fog: false }));
+fade.renderOrder = 20;
+camera.add(fade);
+
+// ---------------------------------------------------------------- 1930s television
+// Two quads stuck just in front of the eyes, so it works in the headset as well as on desktop:
+//  1) a multiply layer: warm sepia tint, coarse scan lines, flicker and a rounded picture-tube vignette
+//  2) a static layer: flickering grain, a slowly rolling band of noise, and the odd burst of snow
+// vNdc is the position on each eye's screen (-1..1), so the vignette follows the view, not the quad.
+const tvVert = `varying vec2 vNdc; void main(){ vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); vNdc = p.xy / p.w; gl_Position = p; }`;
+const tvCommon = `
+  precision highp float;
+  uniform float time;
+  uniform float sepia;
+  varying vec2 vNdc;
+  float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }`;
+const tvTint = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 }, sepia: { value: 1 } }, vertexShader: tvVert,
+  fragmentShader: tvCommon + `
+    void main(){
+      float frame = floor(time * 18.0);
+      float y = vNdc.y * 0.5 + 0.5;
+      float lines = 0.86 + 0.14 * step(0.45, fract(y * 150.0));                 // coarse, early-TV line count
+      float flick = 0.9 + 0.1 * hash(vec2(frame, 3.1));                        // the whole picture breathes
+      vec2 q = vNdc * vec2(1.0, 1.12);
+      float tube = 1.0 - 0.7 * smoothstep(0.55, 1.35, length(pow(abs(q), vec2(1.6))));  // rounded tube edges
+      vec3 tint = mix(vec3(1.0), vec3(1.0, 0.84, 0.62), sepia);
+      gl_FragColor = vec4(tint * lines * flick * tube, 1.0);
+    }`,
+  depthTest: false, depthWrite: false, fog: false, toneMapped: false,
+  blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
+});
+const tvSnow = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 }, sepia: { value: 1 } }, vertexShader: tvVert,
+  fragmentShader: tvCommon + `
+    void main(){
+      float frame = floor(time * 18.0);
+      float y = vNdc.y * 0.5 + 0.5;
+      float n = hash(floor(gl_FragCoord.xy / 1.5) + frame * vec2(7.13, 3.71));
+      float line = hash(vec2(floor(y * 150.0), frame));                         // each line jitters on its own
+      float band = smoothstep(0.09, 0.0, abs(fract(y + time * 0.08) - 0.5));    // rolling band (vertical hold drift)
+      float burst = step(0.93, hash(vec2(floor(time * 3.0), 9.0)));             // a short burst of snow now and then
+      float a = 0.11 + 0.16 * band + 0.22 * burst + 0.05 * line;
+      gl_FragColor = vec4(vec3(n) * mix(vec3(1.0), vec3(1.0, 0.94, 0.82), sepia), a * (0.45 + 0.55 * n));
+    }`,
+  transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
+});
+const tvLayers = [tvTint, tvSnow].map((m, i) => {
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), m);
+  q.position.z = -0.1;            // just past the near plane, wide enough to cover a headset's view
+  q.renderOrder = 30 + i;         // drawn last, over everything including the white-out
+  q.frustumCulled = false;
+  q.userData.tv = true;
+  camera.add(q);
+  return q;
+});
+const tvOn = !new URLSearchParams(location.search).has('notv');
+tvLayers.forEach((q) => { q.visible = tvOn; });
+// Darren (2026-12-19): the neighbourhood and the tunnel keep their colour (static only); the pool maze stays old sepia
+function applyTvLook() {
+  const colour = !!(L && L.tvColour);
+  tvTint.uniforms.sepia.value = tvSnow.uniforms.sepia.value = colour ? 0 : 1;
+  if (desktop) renderer.domElement.style.filter = !tvOn ? '' : colour ? 'contrast(1.06) blur(0.5px)' : 'grayscale(1) sepia(0.65) contrast(1.12) blur(0.5px)';
+}
+
+// ---------------------------------------------------------------- collision
+const _cp = new THREE.Vector3();
+// Pushes a sphere out of every box it overlaps. Returns true on hit; outCorr is the summed push.
+function collideSphere(center, r, outCorr, outNormal) {
+  outCorr.set(0, 0, 0);
+  let hit = false;
+  for (const b of colliders) {
+    if (center.x < b.min.x - r || center.x > b.max.x + r ||
+        center.y < b.min.y - r || center.y > b.max.y + r ||
+        center.z < b.min.z - r || center.z > b.max.z + r) continue;
+    _cp.copy(center).clamp(b.min, b.max);
+    const dx = center.x - _cp.x, dy = center.y - _cp.y, dz = center.z - _cp.z;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= r * r) continue;
+    if (d2 > 1e-10) {
+      const d = Math.sqrt(d2), k = (r - d) / d;
+      outCorr.x += dx * k; outCorr.y += dy * k; outCorr.z += dz * k;
+    } else { // centre inside the box: leave by the nearest face
+      const opts = [
+        [b.max.x - center.x + r, 0], [-(center.x - b.min.x + r), 0],
+        [b.max.y - center.y + r, 1], [-(center.y - b.min.y + r), 1],
+        [b.max.z - center.z + r, 2], [-(center.z - b.min.z + r), 2],
+      ];
+      let best = opts[0];
+      for (const o of opts) if (Math.abs(o[0]) < Math.abs(best[0])) best = o;
+      outCorr.setComponent(best[1], outCorr.getComponent(best[1]) + best[0]);
+    }
+    hit = true;
+  }
+  if (hit && outNormal) outNormal.copy(outCorr).normalize();
+  return hit;
+}
+
+const _ray = new THREE.Ray();
+const _hitP = new THREE.Vector3();
+function lineOfSight(from, to) {
+  const dist = from.distanceTo(to);
+  _ray.origin.copy(from);
+  _ray.direction.copy(to).sub(from).normalize();
+  for (const b of colliders) {
+    if (_ray.intersectBox(b, _hitP) && from.distanceTo(_hitP) < dist - 0.3) return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- player physics
+const velocity = new THREE.Vector3();
+const velHist = [];
+const _move = new THREE.Vector3(), _d = new THREE.Vector3(), _corr = new THREE.Vector3(), _nrm = new THREE.Vector3();
+const _head = new THREE.Vector3(), _body = new THREE.Vector3(), _tmp = new THREE.Vector3();
+let grounded = false;
+
+function handWorld(h, out) {
+  return out.copy(h.local).applyQuaternion(rig.quaternion).add(rig.position);
+}
+
+// Hand push locomotion. Exported on window for the test harness.
+function stepHands(dt) {
+  _move.set(0, 0, 0);
+  let n = 0;
+  for (const h of hands) {
+    if (!h.has) continue;
+    h.local.copy(h.grip.position);
+    if (h.stuck) {
+      // how far the real hand moved this frame, in world space
+      _d.copy(h.local).sub(h.prevLocal).applyQuaternion(rig.quaternion);
+      const away = _d.dot(h.normal);
+      if (away > 0) _d.addScaledVector(h.normal, -away); // lifting off never drags you
+      _move.sub(_d);
+      n++;
+    } else {
+      handWorld(h, h.world);
+      if (collideSphere(h.world, T.handRadius, _corr, _nrm)) {
+        _move.add(_corr);
+        n++;
+        h.stuck = true;
+        h.normal.copy(_nrm);
+        const speed = velocity.length() + _d.copy(h.local).sub(h.prevLocal).length() / dt;
+        haptic(h, 0.15 + speed * 0.08, 25);
+        sfx.tap(speed, h.world);
+      }
+    }
+    h.prevLocal.copy(h.local);
+  }
+
+  if (n > 0) {
+    _move.divideScalar(n);
+    rig.position.add(_move);
+    velHist.push(_tmp.copy(_move).divideScalar(dt).clone());
+    if (velHist.length > T.velFrames) velHist.shift();
+    velocity.set(0, 0, 0);
+    for (const v of velHist) velocity.add(v);
+    velocity.divideScalar(velHist.length);
+  } else {
+    velHist.length = 0;
+    velocity.y -= T.gravity * dt;
+    velocity.multiplyScalar(1 - T.airDrag * dt);
+    rig.position.addScaledVector(velocity, dt);
+  }
+
+  // release hands that have left their surface
+  for (const h of hands) {
+    if (!h.stuck) continue;
+    handWorld(h, h.world);
+    if (!collideSphere(h.world, T.handRadius + T.releaseMargin, _corr)) {
+      h.stuck = false;
+      if (!hands.some((o) => o.stuck)) {
+        velocity.multiplyScalar(T.flingBoost);
+        if (velocity.length() > T.maxSpeed) velocity.setLength(T.maxSpeed);
+      }
+    }
+  }
+  return n;
+}
+
+function resolveBody(dt, handContacts) {
+  grounded = false;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [drop, r] of [[0, T.headRadius], [T.bodyDrop, T.bodyRadius]]) {
+      camera.getWorldPosition(_head);
+      _body.set(_head.x, _head.y - drop, _head.z);
+      if (collideSphere(_body, r, _corr, _nrm)) {
+        rig.position.add(_corr);
+        rig.updateMatrixWorld(true);
+        const vn = velocity.dot(_nrm);
+        if (vn < 0) velocity.addScaledVector(_nrm, -vn);
+        if (_nrm.y > 0.6) grounded = true;
+      }
+    }
+  }
+  if (grounded && !handContacts) {
+    const f = Math.max(0, 1 - T.groundFriction * dt);
+    velocity.x *= f; velocity.z *= f;
+  }
+}
+
+// ---------------------------------------------------------------- desktop test controls
+const keys = {};
+let desktop = false, yaw = 0, pitch = 0;
+addEventListener('keydown', (e) => { keys[e.code] = true; });
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+renderer.domElement.addEventListener('click', () => { if (desktop && state === 'playing') renderer.domElement.requestPointerLock(); });
+addEventListener('mousemove', (e) => {
+  if (!desktop || document.pointerLockElement !== renderer.domElement) return;
+  yaw -= e.movementX * 0.0022;
+  pitch = clamp(pitch - e.movementY * 0.0022, -1.4, 1.4);
+});
+
+function stepDesktop(dt) {
+  rig.rotation.y = yaw;
+  camera.rotation.x = pitch;
+  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  const sp = keys.ShiftLeft ? 5 : 3.2;
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const want = new THREE.Vector3(fx * f + Math.cos(yaw) * s, 0, fz * f - Math.sin(yaw) * s);
+  if (want.lengthSq() > 0) want.setLength(sp);
+  const k = grounded ? 1 : 0.15;
+  velocity.x += (want.x - velocity.x) * Math.min(1, 10 * dt * k);
+  velocity.z += (want.z - velocity.z) * Math.min(1, 10 * dt * k);
+  if (keys.Space && grounded) velocity.y = 4.2;
+  velocity.y -= T.gravity * dt;
+  rig.position.addScaledVector(velocity, dt);
+}
+
+// ---------------------------------------------------------------- snap turn
+let turnLatch = false;
+function stepTurn() {
+  const right = hands.find((h) => h.has && h.handedness === 'right');
+  const ax = right && right.gamepad && right.gamepad.axes ? (right.gamepad.axes[2] || 0) : 0;
+  if (Math.abs(ax) < 0.3) { turnLatch = false; return; }
+  if (turnLatch || Math.abs(ax) < 0.75) return;
+  turnLatch = true;
+  camera.getWorldPosition(_head);
+  const ang = -Math.sign(ax) * T.snapTurn;
+  rig.position.sub(_head).applyAxisAngle(new THREE.Vector3(0, 1, 0), ang).add(_head);
+  rig.rotation.y += ang;
+  rig.updateMatrixWorld(true);
+  for (const h of hands) { h.stuck = false; }
+}
+
+// ---------------------------------------------------------------- audio (all synthesised, no files)
+const sfx = (() => {
+  let ctx = null, master, wet, musicPanner, stepPanner, noiseBuf, staticGain, droneGain, hissGain = null, hissPanner;
+  let nextNote = 0, noteIdx = 0;
+  // an original little lullaby in semitones from A5; null = rest
+  const tune = [0, 7, 12, 7, 9, 7, 4, null, 2, 4, 7, 4, 2, 0, null, null,
+                0, 7, 12, 14, 12, 9, 7, null, 4, 5, 4, 2, -1, 0, null, null];
+
+  function setPos(p, v) {
+    if (p.positionX) { p.positionX.value = v.x; p.positionY.value = v.y; p.positionZ.value = v.z; }
+    else p.setPosition(v.x, v.y, v.z);
+  }
+  function panner() {
+    const p = ctx.createPanner();
+    p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.5; p.rolloffFactor = 1.1; p.maxDistance = 60;
+    return p;
+  }
+  function init() {
+    if (ctx) { ctx.resume(); return; }
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
+    // cheap echo "reverb"
+    wet = ctx.createGain(); wet.gain.value = 0.5;
+    const dl = ctx.createDelay(1); dl.delayTime.value = 0.27;
+    const fb = ctx.createGain(); fb.gain.value = 0.45;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
+    wet.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(master);
+
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    // low drone
+    droneGain = ctx.createGain(); droneGain.gain.value = 0.045;
+    const dlp = ctx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 260;
+    [55, 55.35, 82.6].forEach((f) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(dlp); o.start(); });
+    dlp.connect(droneGain); droneGain.connect(master);
+
+    // static that rises when it is close and you are looking at it
+    const ns = ctx.createBufferSource(); ns.buffer = noiseBuf; ns.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.7;
+    staticGain = ctx.createGain(); staticGain.gain.value = 0;
+    ns.connect(bp); bp.connect(staticGain); staticGain.connect(master); ns.start();
+
+    musicPanner = panner(); musicPanner.connect(master); musicPanner.connect(wet);
+    stepPanner = panner(); stepPanner.refDistance = 2; stepPanner.connect(master);
+    nextNote = ctx.currentTime + 0.5;
+  }
+
+  function note(freq, t, gain, dest) {
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    o2.type = 'sine'; o2.frequency.value = freq * 3.01;
+    const g2 = ctx.createGain(); g2.gain.value = 0.12;
+    o.connect(g); o2.connect(g2); g2.connect(g); g.connect(dest);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    o.start(t); o2.start(t); o.stop(t + 1.5); o2.stop(t + 1.5);
+  }
+
+  function burst(t, dur, freq, gain, dest, q = 1) {
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(dest || master);
+    s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  }
+
+  return {
+    init,
+    get ready() { return !!ctx; },
+    listener(cam) {
+      if (!ctx) return;
+      const L = ctx.listener;
+      const p = cam.getWorldPosition(new THREE.Vector3());
+      const f = cam.getWorldDirection(new THREE.Vector3());
+      const u = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()));
+      if (L.positionX) {
+        L.positionX.value = p.x; L.positionY.value = p.y; L.positionZ.value = p.z;
+        L.forwardX.value = f.x; L.forwardY.value = f.y; L.forwardZ.value = f.z;
+        L.upX.value = u.x; L.upY.value = u.y; L.upZ.value = u.z;
+      } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
+    },
+    // music box plays from the nearest unfound box; pitch sours as the watcher closes in
+    music(pos, threat) {
+      if (!ctx) return;
+      if (pos) setPos(musicPanner, pos);
+      while (nextNote < ctx.currentTime + 0.12) {
+        const n = tune[noteIdx % tune.length];
+        noteIdx++;
+        if (n !== null && pos) {
+          const sour = 1 - threat * 0.1 + (Math.random() - 0.5) * threat * 0.04;
+          note(880 * Math.pow(2, n / 12) * sour, nextNote, 0.22, musicPanner);
+        }
+        nextNote += 0.4 + threat * 0.15;
+      }
+    },
+    threat(threat, seen) {
+      if (!ctx) return;
+      staticGain.gain.setTargetAtTime(seen ? threat * threat * 0.12 : 0, ctx.currentTime, 0.1);
+      droneGain.gain.setTargetAtTime(0.045 + threat * 0.06, ctx.currentTime, 0.3);
+    },
+    // the stalker is made of static: you can hear it hiss when it's near
+    hiss(pos, level) {
+      if (!ctx) return;
+      if (!hissGain) {
+        const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+        const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1500;
+        hissGain = ctx.createGain(); hissGain.gain.value = 0;
+        hissPanner = panner(); hissPanner.refDistance = 1;
+        s.connect(hp); hp.connect(hissGain); hissGain.connect(hissPanner); hissPanner.connect(master); s.start();
+      }
+      if (pos) setPos(hissPanner, pos);
+      hissGain.gain.setTargetAtTime(pos ? 0.05 + level * 0.25 : 0, ctx.currentTime, 0.2);
+    },
+    step(pos) {
+      if (!ctx) return;
+      setPos(stepPanner, pos);
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.22);
+      g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.connect(g); g.connect(stepPanner); o.start(t); o.stop(t + 0.35);
+      burst(t, 0.08, 400, 0.15, stepPanner);
+    },
+    heartbeat(level) {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      [0, 0.18].forEach((off, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.setValueAtTime(60, t + off); o.frequency.exponentialRampToValueAtTime(35, t + off + 0.15);
+        g.gain.setValueAtTime(level * (i ? 0.6 : 1), t + off); g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.2);
+        o.connect(g); g.connect(master); o.start(t + off); o.stop(t + off + 0.25);
+      });
+    },
+    tap(speed) {
+      if (!ctx) return;
+      burst(ctx.currentTime, 0.05, 900 + Math.random() * 300, clamp(0.04 + speed * 0.05, 0.04, 0.35));
+    },
+    chime() {
+      if (!ctx) return;
+      [0, 4, 7, 12, 16].forEach((n, i) => note(1046 * Math.pow(2, n / 12), ctx.currentTime + i * 0.09, 0.2, wet));
+      [0, 4, 7, 12, 16].forEach((n, i) => note(1046 * Math.pow(2, n / 12), ctx.currentTime + i * 0.09, 0.15, master));
+    },
+    scream() {
+      if (!ctx) return;
+      const t = ctx.currentTime, g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + 0.05);
+      g.gain.setValueAtTime(0.32, t + 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+      g.connect(master);
+      [310, 333, 467, 702].forEach((f) => {
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.6, t + 1.2);
+        o.connect(g); o.start(t); o.stop(t + 1.7);
+      });
+      burst(t, 1.4, 3000, 0.5, g, 0.4);
+    },
+    win() {
+      if (!ctx) return;
+      [0, 4, 7, 11, 14, 19].forEach((n, i) => note(523 * Math.pow(2, n / 12), ctx.currentTime + i * 0.25, 0.22, wet));
+    },
+  };
+})();
+
+
+// ---------------------------------------------------------------- game state
+let state = 'menu';
+let found = 0, time = 0, stateTimer = 0, heartTimer = 0;
+const hudEl = document.getElementById('hud');
+
+function updateCount() {
+  const txt = L && L.hudText !== undefined ? L.hudText : found < T.memories ? `music boxes ${found}/${T.memories}` : 'find the door';
+  for (const h of hands) if (h.hud) h.hud.set([txt]);
+  if (desktop && bannerTimer <= 0) hudEl.textContent = txt;
+}
+
+function disposeTree(o) {
+  o.traverse((c) => { if (c.geometry) c.geometry.dispose(); });
+}
+
+function loadLevel(name) {
+  if (L) { scene.remove(L.root); disposeTree(L.root); if (L.monster) L.monster.group.visible = false; }
+  colliders.length = 0;
+  seed = (seed * 16807 + 12345) | 0;
+  L = name === 'pool' ? buildPoolLevel() : name === 'tunnel' ? buildTunnel() : buildNeighbourhood();
+  scene.add(L.root);
+  L.env();
+  flashlight.visible = !!L.flashlight;
+  applyTvLook();
+  if (L.monster) L.monster.group.visible = true;
+  levelName = name;
+}
+let levelName = 'neighbourhood';
+let levelTime = 0;
+
+function resetGame() {
+  found = 0;
+  for (const m of L.memories) { m.taken = false; m.group.visible = true; m.group.position.copy(m.base); }
+  rig.position.set(L.start.x, 0.2, L.start.z);
+  yaw = L.startYaw;
+  rig.rotation.set(0, L.startYaw, 0);
+  velocity.set(0, 0, 0); velHist.length = 0;
+  for (const h of hands) h.stuck = false;
+  const M = L.monster;
+  rig.updateMatrixWorld(true);
+  levelTime = 0;
+  if (M) { M.timer = T.watcherGrace; M.dist = 99; M.seen = false; L.placeMonsterFar(20); }
+  L.exitGlow.opacity = 0;
+  if (L.exitPanel) L.exitPanel.material.color.set(0xd8d0e0);
+  fade.material.opacity = 0;
+  state = 'playing'; stateTimer = 0;
+  updateCount();
+  say(L.intro, 7);
+}
+
+function nearestMemory(p) {
+  let best = null, bd = Infinity;
+  for (const m of L.memories) {
+    if (m.taken) continue;
+    const d = m.group.position.distanceToSquared(p);
+    if (d < bd) { bd = d; best = m; }
+  }
+  return best;
+}
+
+const _wdir = new THREE.Vector3(), _fwd = new THREE.Vector3(), _wHead = new THREE.Vector3();
+function stepMonster(dt) {
+  const M = L.monster, w = M.group;
+  camera.getWorldPosition(_head);
+  _wHead.copy(w.position); _wHead.y = M.headY;
+  const dx = _head.x - w.position.x, dz = _head.z - w.position.z;
+  M.dist = Math.hypot(dx, dz);
+  w.rotation.y = Math.atan2(dx, dz);
+
+  camera.getWorldDirection(_fwd);
+  _wdir.copy(_wHead).sub(_head).normalize();
+  const inCone = _fwd.dot(_wdir) > Math.cos(0.75); // ~43° off-centre: roughly what a headset shows
+  M.seen = inCone && M.dist < 40 && lineOfSight(_head, _wHead);
+
+  if (M.timer > 0) { M.timer -= dt; return; }
+  if (!M.seen) {
+    const sp = T.watcherSpeed + found * T.watcherSpeedPer + Math.min(levelTime / 60, 2.5) * 0.6;
+    if (M.dist > 26) { // too far and out of sight: it simply is closer now
+      const back = _fwd.clone().setY(0).normalize().multiplyScalar(-15);
+      w.position.set(_head.x + back.x, 0, _head.z + back.z);
+      L.clampMonster(w.position);
+    } else {
+      w.position.x += (dx / M.dist) * sp * dt;
+      w.position.z += (dz / M.dist) * sp * dt;
+    }
+    M.stepTimer -= dt;
+    if (M.stepTimer <= 0) { M.stepTimer = 0.75; if (M.dist < 16) sfx.step(_wHead); }
+  }
+  if (M.dist < T.catchDist && _head.y < 4.6) caught();
+}
+
+function caught() {
+  const M = L.monster;
+  state = 'caught'; stateTimer = 0;
+  camera.getWorldPosition(_head);
+  camera.getWorldDirection(_fwd);
+  _fwd.y = 0; _fwd.normalize();
+  M.group.position.set(_head.x + _fwd.x * 0.6, _head.y - M.scareY, _head.z + _fwd.z * 0.6);
+  M.group.rotation.y = Math.atan2(-_fwd.x, -_fwd.z);
+  sfx.scream();
+  for (const h of hands) haptic(h, 1, 900);
+  say(['it found you.'], 4, '#a0304f');
+}
+
+function finishLevel() {
+  state = 'exiting'; stateTimer = 0;
+  sfx.win();
+  if (L.next === 'end') say(['you woke up.', '...didn\'t you?'], 8);
+  else if (L.name === 'tunnel') say([], 1);
+  else say(['the door opens onto somewhere else.'], 4);
+}
+
+const _hp = new THREE.Vector3();
+function stepPickups() {
+  camera.getWorldPosition(_head);
+  for (const m of L.memories) {
+    if (m.taken) continue;
+    m.group.position.y = m.base.y + Math.sin(time * 2 + m.base.x) * 0.06;
+    m.group.rotation.y += 0.01;
+    m.key.rotation.x += 0.05;
+    let got = m.group.position.distanceTo(_head) < 0.7;
+    for (const h of hands) if (h.has && handWorld(h, _hp).distanceTo(m.group.position) < 0.35) got = true;
+    if (got) {
+      m.taken = true; m.group.visible = false; found++;
+      sfx.chime();
+      for (const h of hands) haptic(h, 0.6, 120);
+      updateCount();
+      if (found === T.memories) {
+        say(L.exitText, 5);
+        if (L.exitPanel) L.exitPanel.material.color.set(0xffffff);
+      } else say([`${found} / ${T.memories}`], 2);
+    }
+  }
+  if (L.exitAlways || found === T.memories) {
+    L.exitGlow.opacity = L.exitMaxOpacity * (0.75 + Math.sin(time * 3) * 0.25);
+    let at = L.exitPoint.distanceTo(_head) < 1.0;
+    for (const h of hands) if (h.has && handWorld(h, _hp).distanceTo(L.exitPoint) < 0.6) at = true;
+    if (at) finishLevel();
+  }
+}
+
+// ---------------------------------------------------------------- main loop
+const clock = new THREE.Clock();
+function loop() {
+  const dt = Math.min(clock.getDelta(), 1 / 30);
+  time += dt;
+  staticMat.uniforms.time.value = time;
+  tvTint.uniforms.time.value = tvSnow.uniforms.time.value = time;
+
+  if (state === 'playing') {
+    const inXR = renderer.xr.isPresenting;
+    rig.updateMatrixWorld(true);
+    let contacts = 0;
+    if (inXR) { stepTurn(); contacts = stepHands(dt); } else if (desktop) stepDesktop(dt);
+    rig.updateMatrixWorld(true);
+    resolveBody(dt, contacts > 0);
+    L.wrap();
+    if (rig.position.y < -15) { rig.position.set(L.start.x, 1, L.start.z); velocity.set(0, 0, 0); }
+    levelTime += dt;
+    const M = L.monster;
+    if (M) stepMonster(dt);
+    if (L.update) L.update(dt, time);
+    stepPickups();
+
+    const threat = M ? clamp(1 - M.dist / 14, 0, 1) : 0;
+    hemi.intensity = L.hemiBase * (1 - threat * 0.35 * (Math.random() < threat * 0.3 ? 1 : 0.3));
+    sfx.threat(threat, M ? M.seen : false);
+    sfx.hiss(M === stalker ? _wHead : null, threat);
+    const nm = nearestMemory(_head);
+    sfx.music(nm ? nm.group.position : (L.exitAlways || found === T.memories ? L.exitPoint : null), threat);
+    heartTimer -= dt;
+    if (threat > 0.25 && heartTimer <= 0) { sfx.heartbeat(threat * 0.6); heartTimer = 1.1 - threat * 0.6; }
+  } else if (state === 'caught') {
+    stateTimer += dt;
+    fade.material.color.set(0x000000);
+    fade.material.opacity = clamp((stateTimer - 0.9) / 0.5, 0, 1);
+    if (stateTimer > 2.6) {
+      if (L.caughtNext) loadLevel(L.caughtNext);   // level 1: being caught is the way out
+      resetGame();
+    }
+  } else if (state === 'exiting') {
+    stateTimer += dt;
+    fade.material.color.set(0xffffff);
+    if (L.stepExit) L.stepExit(stateTimer);
+    fade.material.opacity = L.exitFadeAt !== undefined ? clamp((stateTimer - L.exitFadeAt) / 0.9, 0, 1) : clamp(stateTimer / 2.5, 0, 1);
+    const hold = L.exitHold || (L.next === 'end' ? 9 : 3.5);
+    if (stateTimer > hold) {
+      loadLevel(L.next === 'end' ? 'neighbourhood' : L.next);
+      resetGame();
+    }
+  }
+
+  if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) { banner.set([]); updateCount(); } }
+  for (const c of clouds) { c.position.x += c.userData.v * dt; if (c.position.x > 28) c.position.x = -28; }
+  if (L) L.root.traverse((o) => { if (o.userData.water) o.material.map.offset.set(time * 0.03, time * 0.017); });
+  if (sun.castShadow) {
+    camera.getWorldPosition(_head);
+    sun.target.position.set(Math.round(_head.x), 0, Math.round(_head.z));
+    const o = L.sunOffset || [-14, 26, 9];
+    sun.position.set(sun.target.position.x + o[0], o[1], sun.target.position.z + o[2]);
+  }
+  sfx.listener(camera);
+  renderer.render(scene, camera);
+}
+
+// ---------------------------------------------------------------- startup
+const params = new URLSearchParams(location.search);
+loadLevel({ 2: 'tunnel', 3: 'pool' }[params.get('level')] || 'neighbourhood');
+rig.position.set(L.start.x, 0, L.start.z);
+rig.rotation.y = L.startYaw;
+renderer.setAnimationLoop(loop);
+
+const menu = document.getElementById('menu');
+const vrBtn = document.getElementById('vrBtn');
+const deskBtn = document.getElementById('deskBtn');
+
+function startXR() {
+  sfx.init();
+  navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] })
+    .then(async (session) => {
+      renderer.shadowMap.enabled = false;   // keep VR frame rate up
+      scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+      await renderer.xr.setSession(session);
+      desktop = false;
+      camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
+      menu.style.display = 'none';
+      resetGame();
+      session.addEventListener('end', () => { state = 'menu'; menu.style.display = 'flex'; });
+    })
+    .catch((err) => { vrBtn.textContent = 'VR FAILED: ' + err.message; });
+}
+
+if (navigator.xr && window.isSecureContext) {
+  navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
+    vrBtn.disabled = !ok;
+    vrBtn.textContent = ok ? 'ENTER VR' : 'NO VR HEADSET FOUND';
+  }).catch(() => { vrBtn.textContent = 'NO VR HEADSET FOUND'; });
+} else {
+  vrBtn.textContent = window.isSecureContext ? 'WEBXR NOT AVAILABLE' : 'VR NEEDS HTTPS';
+}
+vrBtn.addEventListener('click', startXR);
+
+function startDesktop(withAudio = true) {
+  if (withAudio) sfx.init();
+  desktop = true;
+  for (const h of hands) h.mitt.visible = false;
+  camera.position.set(0, 0.95, 0);
+  menu.style.display = 'none';
+  hudEl.style.display = 'block';
+  document.getElementById('cross').style.display = 'block';
+  // old black-and-white picture (CSS only reaches the desktop window; in VR the tv layers' sepia tint and static do the job)
+  applyTvLook();
+  resetGame();
+}
+deskBtn.addEventListener('click', () => startDesktop(true));
+
+// test hooks (used by the automated check; harmless in play)
+window.__game = { THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
+  stalker, watcher, loadLevel, resetGame,
+  get L() { return L; }, get state() { return state; }, get found() { return found; } };
+if (params.has('autostart')) startDesktop(false);
