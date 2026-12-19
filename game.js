@@ -1177,12 +1177,12 @@ function buildVoid() {
 // (the blue he picked from the roof of the earlier version). The pale figure goes through stages over 3 minutes
 // (see below), then a black door rises in the middle of the map. Getting caught means a jumpscare and level 1 again.
 const PLAIN_BLUE = 0x6f8096;
-const HALF = 30;                 // the plain is 60 m x 60 m inside its walls
-const PW_H = 16;                 // wall / roof height (the hilltop is ~5 m up)
-const HILL_Z = -12;              // the crest sits towards the far wall
+const HALF = 90;                 // the plain is 180 m x 180 m inside its walls (Darren: "a lot bigger"; was 60 m)
+const PW_H = 34;                 // wall / roof height (the hilltop is ~12 m up)
+const HILL_Z = -36;              // the crest sits towards the far wall
 function plainHeight(x, z) {
   const d2 = x * x + (z - HILL_Z) * (z - HILL_Z);
-  return 5.2 * Math.exp(-d2 / (2 * 13 * 13)) + 0.35 * Math.sin(x * 0.23 + 1.3) * Math.cos(z * 0.19) + 0.35;
+  return 12 * Math.exp(-d2 / (2 * 36 * 36)) + 0.6 * Math.sin(x * 0.09 + 1.3) * Math.cos(z * 0.075) + 0.6;
 }
 
 function buildPlainLevel() {
@@ -1192,7 +1192,7 @@ function buildPlainLevel() {
   L.groundAt = plainHeight;      // collideSphere treats this as a smooth floor
 
   // grass hill: a displaced plane with the photo grass tinted bright green
-  const S2 = HALF * 2 + 2, SEG = 124;
+  const S2 = HALF * 2 + 2, SEG = 200;
   const hg = new THREE.PlaneGeometry(S2, S2, SEG, SEG);
   hg.rotateX(-Math.PI / 2);
   const pos = hg.attributes.position, uv = hg.attributes.uv;
@@ -1214,17 +1214,17 @@ function buildPlainLevel() {
     w.rotation.y = ang;
     root.add(w);
   }
-  // Darren's cloud pictures (cut out to PNGs) on the walls: spread out, three per wall (he asked for a few more)
+  // Darren's cloud pictures (cut out to PNGs) on the walls: spread out, big, four per wall on the bigger plain
   const cloudTex = [1, 2, 3, 4].map((n) => { const t = photo(`plain_cloud${n}.png`); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; });
   const cloudAspect = [592 / 286, 570 / 376, 384 / 152, 570 / 272];
   let ci = Math.floor(rand() * 4);
   for (let k = 0; k < 4; k++) {
     const ang = k * Math.PI / 2;
-    for (let j = 0; j < 3; j++) {
+    for (let j = 0; j < 4; j++) {
       const n = ci++ % 4;
-      const w = 8 + rand() * 4, h = w / cloudAspect[n];
-      const along = (j - 1) * 18 + (rand() - 0.5) * 6;                 // left, middle and right of the wall
-      const y = 7.5 + rand() * 5 + ((j + k) % 2) * 1.5;
+      const w = 20 + rand() * 12, h = w / cloudAspect[n];
+      const along = (j - 1.5) * 42 + (rand() - 0.5) * 14;              // spread along the wall
+      const y = 16 + rand() * 9 + ((j + k) % 2) * 3;
       const c = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
         new THREE.MeshBasicMaterial({ map: cloudTex[n], transparent: true, depthWrite: false, fog: false }));
       const inX = -Math.sin(ang), inZ = -Math.cos(ang);                // wall position direction
@@ -1400,7 +1400,7 @@ function buildPlainLevel() {
   L.clampMonster = (p) => { p.x = clamp(p.x, -HALF + 1, HALF - 1); p.z = clamp(p.z, -HALF + 1, HALF - 1); p.y = plainHeight(p.x, p.z); return p; };
   L.env = () => {
     scene.background = new THREE.Color(PLAIN_BLUE);
-    scene.fog = new THREE.Fog(0x8d9cae, 25, 90);
+    scene.fog = new THREE.Fog(0x8d9cae, 60, 260);
     hemi.color.set(0xeaf6ff); hemi.groundColor.set(0x6d8a3c);
     L.hemiBase = 1.6;
     sun.color.set(0xfff6e0); sun.intensity = 1.6; sun.castShadow = false;
