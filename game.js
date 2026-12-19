@@ -717,7 +717,7 @@ function buildNeighbourhood() {
   L.uniquePoints = [];
   L.caughtNext = 'tunnel';
   L.tvColour = true;
-  L.hudText = 'there is no way out';
+  L.hudText = '';
 
   // start in the street in front of home, looking down the road
   L.start = new THREE.Vector3(homePos.x, 0, 1.5);
@@ -1622,10 +1622,9 @@ const banner = textPanel(1.6, 0.6, 1024);
 banner.mesh.position.set(0, 0, -1.4);
 camera.add(banner.mesh);
 let bannerTimer = 0;
-function say(lines, secs = 5, color) {
-  banner.set(lines, color); bannerTimer = secs;
-  hudEl.textContent = lines.join('\n');
-}
+// Darren (2026-12-19): no guiding notes popping up on screen anywhere in the game, so this shows nothing now.
+// (Calls are kept so the notes can be brought back in one place if he ever wants them.)
+function say(lines, secs = 5, color) {}
 
 function attachWristHud(h) {
   if (h.hud) return;
