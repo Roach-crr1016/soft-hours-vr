@@ -53,7 +53,7 @@ Add `?seed=123` to the URL to replay the same layout, `?level=2` to start in the
 
 ## How other players look
 
-Other players show up as little furry brown monkeys, sized for the push-yourself-along movement: eyes about 0.76 m off the ground (the game keeps your head at that height whatever your real height), no legs, fur, and thick long arms that reach to wherever that player's real hands are. A coloured collar tells players apart. The monkey is happy on level 1, then gets sadder on each level: a small smile in the tunnel, a flat worried face in the black room, and a frown with tears on the grassy plain. Your own hands are tan monkey hands.
+Other players show up as little furry brown monkeys, sized for the push-yourself-along movement: eyes about 0.52 m off the ground (the game keeps your head at that height whatever your real height), no legs, fur, and thick arms with elbows that bend outwards and reach to wherever that player's real hands are. A coloured collar tells players apart. The monkey is happy on level 1, then gets sadder on each level: a small smile in the tunnel, a flat worried face in the black room, and a frown with tears on the grassy plain. In the headset you see your own furry monkey arms, with elbows, running from just under your head to your hands, which are tan monkey hands.
 
 ## Main menu and multiplayer
 

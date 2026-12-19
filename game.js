@@ -14,8 +14,8 @@ const T = {
   airDrag: 0.15,
   groundFriction: 7.0,
   headRadius: 0.18,
-  bodyRadius: 0.26,
-  bodyDrop: 0.5,           // body sphere sits this far under the head
+  bodyRadius: 0.22,
+  bodyDrop: 0.3,           // body sphere sits this far under the head: eyes end up ~0.52 m off the ground (Darren: lower)
   snapTurn: Math.PI / 6,
   memories: 5,
   watcherGrace: 15,        // seconds before it starts moving
@@ -2525,6 +2525,7 @@ function loop() {
       else { loadLevel(next); resetGame(); }
     }
   }
+  stepOwnArms();
   if (net) net.tick(dt);
 
   if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) { banner.set([]); updateCount(); } }
@@ -2561,7 +2562,7 @@ function peerOptions() {
 
 // another player: a pale floating head with two black eyes, a faint body and two hands, in their own colour
 // Other players look like a little furry monkey with no legs and thick arms (Darren, 2026-12-19): happy on level 1, sadder on every level after.
-// The figure is sized for the push-yourself-along movement: eyes about 0.76 m off the ground (where the game
+// The figure is sized for the push-yourself-along movement: eyes about 0.52 m off the ground (where the game
 // already holds your head), no legs, thick long arms reaching to wherever that player's real hands are.
 const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3 };
 const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
@@ -2630,6 +2631,71 @@ const FUR_TEX = canvasTex(256, (g, s) => {
   }
 });
 
+// A two-part monkey arm with an elbow (Darren): upper arm and forearm meet at a ball joint. Each frame set(S, H, pole)
+// solves where the elbow goes (two-bone IK) so the hand lands on H, the elbow bending out towards `pole`.
+const ARM_A = 0.3, ARM_B = 0.3;
+function makeMonkeyArm(furMat, jointMat) {
+  const g = new THREE.Group();
+  const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.052, 1, 12), furMat);
+  const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.046, 1, 12), furMat);
+  const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 9), jointMat);
+  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.066, 12, 9), jointMat);
+  g.add(upper, fore, elbow, shoulder);
+  g.visible = false;
+  scene.add(g);
+  const _d = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Vector3(), _m = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+  const bone = (mesh, a, b) => {
+    mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    mesh.scale.set(1, Math.max(0.02, a.distanceTo(b)), 1);
+    mesh.quaternion.setFromUnitVectors(_up, _m.copy(b).sub(a).normalize());
+  };
+  return {
+    group: g,
+    set(S, H, pole) {
+      _d.copy(H).sub(S);
+      const dist = _d.length();
+      _d.divideScalar(dist || 1);
+      if (dist >= ARM_A + ARM_B - 0.005) {            // fully reached out: a straight arm, stretched if it has to be
+        _e.copy(S).addScaledVector(_d, dist * ARM_A / (ARM_A + ARM_B));
+      } else {
+        const dd = Math.max(dist, 0.05);
+        const x = (ARM_A * ARM_A - ARM_B * ARM_B + dd * dd) / (2 * dd);
+        const h = Math.sqrt(Math.max(0, ARM_A * ARM_A - x * x));
+        _p.copy(pole).addScaledVector(_d, -pole.dot(_d)).normalize();
+        _e.copy(S).addScaledVector(_d, x).addScaledVector(_p, h);
+      }
+      bone(upper, S, _e); bone(fore, _e, H);
+      elbow.position.copy(_e); shoulder.position.copy(S);
+    },
+  };
+}
+
+// your own monkey arms (Darren: you can see them): shoulders just under and beside your head, elbows bending out
+const ownFur = new THREE.MeshLambertMaterial({ map: FUR_TEX, color: 0xffffff });
+const ownArmFur = new THREE.MeshLambertMaterial({ map: FUR_TEX.clone(), color: 0xffffff });
+ownArmFur.map.repeat.set(1, 3); ownArmFur.map.needsUpdate = true;
+const ownArms = [0, 1].map(() => makeMonkeyArm(ownArmFur, ownFur));
+const _oc = new THREE.Vector3(), _of = new THREE.Vector3(), _os = new THREE.Vector3(), _oh = new THREE.Vector3(), _op = new THREE.Vector3();
+function stepOwnArms() {
+  const vr = renderer.xr.isPresenting && state !== 'menu';
+  camera.getWorldPosition(_oc);
+  camera.getWorldDirection(_of); _of.y = 0;
+  if (_of.lengthSq() < 1e-6) _of.set(0, 0, -1);
+  _of.normalize();
+  const rx = -_of.z, rz = _of.x;                      // your right, flat on the ground
+  for (const h of hands) {
+    const arm = ownArms[hands.indexOf(h)];
+    const show = (vr || h.forceShow) && h.has;
+    arm.group.visible = show;
+    if (!show) continue;
+    const side = h.handedness === 'left' ? -1 : h.handedness === 'right' ? 1 : (hands.indexOf(h) ? 1 : -1);
+    _os.set(_oc.x + rx * 0.17 * side + _of.x * 0.02, _oc.y - 0.2, _oc.z + rz * 0.17 * side + _of.z * 0.02);
+    h.mitt.getWorldPosition(_oh);
+    _op.set(rx * side - _of.x * 0.3, -0.7, rz * side - _of.z * 0.3);
+    arm.set(_os, _oh, _op);
+  }
+}
+
 function makeAvatar(i) {
   const col = AV_COLORS[i % AV_COLORS.length];
   const fur = new THREE.MeshLambertMaterial({ map: FUR_TEX, color: 0xffffff });
@@ -2652,16 +2718,16 @@ function makeAvatar(i) {
   // body: round furry torso with a tan belly, a collar in this player's colour
   const body = new THREE.Group();
   const torso = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 14), fur);
-  torso.scale.set(1, 1.25, 0.85); torso.position.y = -0.33;
+  torso.scale.set(1, 1.05, 0.85); torso.position.y = -0.3;
   const belly = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), tan);
-  belly.scale.set(1, 1.3, 0.5); belly.position.set(0, -0.35, -0.1);
+  belly.scale.set(1, 1.1, 0.5); belly.position.set(0, -0.31, -0.1);
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 8, 18),
     new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 0.35 }));
   collar.rotation.x = Math.PI / 2; collar.position.y = -0.14;
   body.add(torso, belly, collar);
   // no legs (Darren): it hangs off its long arms like a gorilla-tag style player
   const tail = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16, Math.PI * 1.3), fur);
-  tail.position.set(0, -0.42, 0.2); tail.rotation.y = Math.PI / 2;
+  tail.position.set(0, -0.36, 0.2); tail.rotation.y = Math.PI / 2;
   body.add(tail);
   // long arms, stretched each frame from the shoulders to the hands
   const hands = [0, 1].map(() => {
@@ -2669,11 +2735,12 @@ function makeAvatar(i) {
     hnd.scale.set(1, 0.75, 1.2);
     return hnd;
   });
-  const arms = [0, 1].map(() => new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 1, 12), furArm));   // thick arms (Darren)
+  const armRigs = [0, 1].map(() => makeMonkeyArm(furArm, fur));      // thick arms with elbows (Darren)
+  const arms = armRigs.map((r) => r.group);
   const all = [head, body, ...hands, ...arms];
   all.forEach((m) => { m.visible = false; scene.add(m); });
   let mood = -1;
-  const _sh = new THREE.Vector3(), _mid = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+  const _sh = new THREE.Vector3(), _pole = new THREE.Vector3();
   return {
     head, body, hands, arms,
     setMood(m) { if (m !== mood) { mood = m; faceMat.map = monkeyFaces[clamp(m, 0, 3)]; faceMat.needsUpdate = true; } },
@@ -2682,12 +2749,9 @@ function makeAvatar(i) {
       const arm = arms[side], hnd = hands[side];
       arm.visible = hnd.visible;
       if (!hnd.visible) return;
-      _sh.set(side ? 0.16 : -0.16, -0.22, -0.02).applyEuler(body.rotation).add(body.position);
-      const len = _sh.distanceTo(hnd.position);
-      _mid.copy(_sh).add(hnd.position).multiplyScalar(0.5);
-      arm.position.copy(_mid);
-      arm.scale.set(1, Math.max(0.05, len), 1);
-      arm.quaternion.setFromUnitVectors(_up, _sh.sub(hnd.position).normalize());
+      _sh.set(side ? 0.16 : -0.16, -0.17, -0.02).applyEuler(body.rotation).add(body.position);
+      _pole.set(side ? 1 : -1, -0.6, 0.5).applyEuler(body.rotation);   // elbows bend out, down and back
+      armRigs[side].set(_sh, hnd.position, _pole);
     },
     remove() { all.forEach((m) => scene.remove(m)); },
   };
@@ -2724,7 +2788,7 @@ class Remote {
     this.hAbs.forEach((h, i) => {
       const m = a.hands[i];
       if (!h) {   // no tracked hands (desktop player): knuckles resting on the ground by its sides
-        m.position.set(i ? 0.24 : -0.24, -0.7, -0.12).applyEuler(a.body.rotation).add(a.body.position);
+        m.position.set(i ? 0.26 : -0.26, -0.47, -0.16).applyEuler(a.body.rotation).add(a.body.position);
         return;
       }
       _np.copy(h).add(wrapOff).sub(this.abs).add(this.head);    // keep hands with the head after wrapping
@@ -2965,7 +3029,7 @@ deskBtn.addEventListener('click', () => startDesktop(true));
 
 // test hooks (used by the automated check; harmless in play)
 window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
-  stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, getState: () => state, redWash, fade,
+  stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, stepOwnArms, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; },
   get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);
