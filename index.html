@@ -34,9 +34,25 @@
     background: repeating-linear-gradient(0deg, rgba(0,0,0,0.07) 0 1px, transparent 1px 3px),
                 radial-gradient(ellipse at center, transparent 55%, rgba(40,20,30,0.35) 100%); mix-blend-mode: multiply; }
   #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff8; display: none; z-index: 5; }
+  #warn { position: fixed; inset: 0; z-index: 50; background: #000; color: #eee; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; font-family: system-ui, sans-serif; padding: 20px; box-sizing: border-box; }
+  #warn[hidden] { display: none; }
+  #warn h2 { color: #e01818; font-size: 44px; letter-spacing: 6px; margin: 0 0 18px; }
+  #warn p { max-width: 640px; font-size: 19px; line-height: 1.55; margin: 8px 0; color: #ddd; }
+  #warn .tri { font-size: 70px; color: #e01818; line-height: 1; margin-bottom: 10px; }
+  #warn button { margin-top: 26px; padding: 14px 40px; font-size: 20px; letter-spacing: 3px; background: #111; color: #fff;
+    border: 2px solid #e01818; border-radius: 8px; cursor: pointer; }
 </style>
 </head>
 <body>
+<div id="warn">
+  <div class="tri">&#9888;</div>
+  <h2>WARNING</h2>
+  <p><b>This game contains flashing lights, flickering images, screen static and sudden bright flashes</b> that may trigger seizures in people with photosensitive epilepsy.</p>
+  <p>It also has loud sudden sounds and frightening images.</p>
+  <p>If you or anyone in your family has epilepsy or has had a seizure, talk to a doctor before playing. Stop playing right away if you feel dizzy, sick, or have blurred vision, twitching or any loss of awareness.</p>
+  <button id="warnOk">I UNDERSTAND</button>
+</div>
 <div id="menu">
   <h1>SOFT HOURS</h1>
   <p>You are somewhere you have been before. Every house is your house. None of them are.</p>
@@ -72,6 +88,11 @@
   <p class="small">Desktop test mode: click to look, WASD to move, Space to jump.</p>
 </div>
 <div id="hud"></div>
+<script>
+  // flashing-lights warning on every launch (skipped for ?autostart test runs)
+  if (new URLSearchParams(location.search).has('autostart')) document.getElementById('warn').hidden = true;
+  document.getElementById('warnOk').addEventListener('click', () => { document.getElementById('warn').hidden = true; });
+</script>
 <div id="cross"></div>
 <div id="vhs"></div>
 

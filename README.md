@@ -53,6 +53,8 @@ Add `?seed=123` to the URL to replay the same layout, `?level=2` to start in the
 
 ## Main menu and multiplayer
 
+When the game opens, a black **flashing-lights warning** screen comes first (seizure, loud-sound and scare warning). Press **I understand** to reach the menu.
+
 The menu has **Single player**, **Host a game** and **Join a game**.
 
 - **Host a game** shows a 4-letter code. Friends pick **Join a game**, type the code, and they're in. Then everyone presses Enter VR (or Play on desktop).
