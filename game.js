@@ -2181,6 +2181,100 @@ function buildBenchLevel() {
     L.sunOffset = [10, 30, 12];
     renderer.toneMapping = THREE.NoToneMapping;
   };
+  L.next = 'hill';                 // the special flower leads to level 7 (Darren)
+  buildRoot = scene;
+  return L;
+}
+
+// ================================================================ LEVEL 7: THE HILL
+// From Darren's picture: one big smooth grassy hill under a pale blue sky, a single round tree on the right near the
+// top, and a huge lumpy yellow-green smiley-face sun with red eyes and a red grin (cut from his picture,
+// assets/hill_sun.png) hanging in the sky. The sun always hangs in the same spot of sky and turns to face you.
+function hillHeight(x, z) {
+  const dx = x, dz = z + 55;
+  return 15 * Math.exp(-(dx * dx * 0.6 + dz * dz) / (70 * 70)) + 0.35 * Math.sin(x * 0.07) * Math.cos(z * 0.05) - 2;
+}
+function buildHillLevel() {
+  const root = new THREE.Group();
+  buildRoot = root;
+  const L = { name: 'hill', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
+  L.groundAt = hillHeight;
+  const S = 360, SEG = 170;
+  const hg = new THREE.PlaneGeometry(S, S, SEG, SEG); hg.rotateX(-Math.PI / 2);
+  const pos = hg.attributes.position, uv = hg.attributes.uv;
+  for (let i = 0; i < pos.count; i++) { pos.setY(i, hillHeight(pos.getX(i), pos.getZ(i))); uv.setXY(i, uv.getX(i) * S / 3, uv.getY(i) * S / 3); }
+  hg.computeVertexNormals();
+  root.add(new THREE.Mesh(hg, photoMat('grass', { color: 0xc8f070 })));
+  // pale blue sky, a little deeper overhead
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: 'varying vec3 vP; void main(){ float h = clamp(vP.y, 0.0, 1.0); vec3 top = vec3(0.42,0.6,0.86); vec3 hor = vec3(0.78,0.86,0.95); gl_FragColor = vec4(mix(hor, top, pow(h, 0.6)), 1.0); }',
+  }));
+  sky.renderOrder = -10;
+  root.add(sky);
+  // the smiley sun: up and to the left of the hill, as in the picture
+  const sunTex = photo('hill_sun.png'); sunTex.wrapS = sunTex.wrapT = THREE.ClampToEdgeWrapping;
+  const smile = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: sunTex, transparent: true, alphaTest: 0.05, depthWrite: false, fog: false }));
+  smile.scale.set(62, 62, 1); smile.renderOrder = -9;
+  root.add(smile);
+  const sunDir = new THREE.Vector3(-0.55, 0.42, -0.72).normalize();
+  // one round tree on the right, near the top of the hill
+  const TX = 26, TZ = -62, ty = hillHeight(TX, TZ);
+  const bark = new THREE.MeshLambertMaterial({ color: 0x3a2a1e });
+  const leafMat = new THREE.MeshLambertMaterial({ color: 0x3e6224, flatShading: true });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.62, 6.6, 9), bark);
+  trunk.position.set(TX, ty + 3.2, TZ); trunk.rotation.z = 0.05;
+  root.add(trunk);
+  for (const [a, l, r] of [[0.6, 2.8, 0.14], [2.4, 2.4, 0.12], [4.2, 2.6, 0.12], [-1.2, 2.2, 0.1]]) {   // spreading branches
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r, l, 6), bark);
+    br.position.set(TX + Math.cos(a) * l * 0.4, ty + 6.2 + l * 0.25, TZ + Math.sin(a) * l * 0.4);
+    br.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
+    root.add(br);
+  }
+  const crown = new THREE.Group();
+  const tr = rand;
+  for (let i = 0; i < 26; i++) {     // a wide, round, lumpy crown, flatter underneath
+    const a = tr() * Math.PI * 2, rr = Math.sqrt(tr()) * 4.6;
+    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5 + tr() * 1.3, 1), leafMat);
+    blob.position.set(Math.cos(a) * rr, 1.2 + tr() * 2.6 - rr * 0.15, Math.sin(a) * rr);
+    blob.scale.y = 0.8;
+    crown.add(blob);
+  }
+  crown.position.set(TX, ty + 6.6, TZ); crown.scale.setScalar(1.35);
+  root.add(crown);
+  colliders.push(new THREE.Box3(new THREE.Vector3(TX - 0.55, ty - 1, TZ - 0.55), new THREE.Vector3(TX + 0.55, ty + 6.4, TZ + 0.55)));
+  // touching the tree is the way on (my guess): for now it leads to the ending
+  L.exitPoint = new THREE.Vector3(TX, ty + 0.5, TZ);
+  L.exitAlways = true;
+  L.exitGlow = new THREE.MeshBasicMaterial();
+  L.exitMaxOpacity = 0;
+  L.start = new THREE.Vector3(0, hillHeight(0, 40), 40);
+  L.startYaw = 0;                         // looking up the hill
+  L.intro = []; L.exitText = []; L.hudText = ''; L.noMusic = true;
+  L.wrap = () => {};
+  L.placeMonsterFar = () => {};
+  L.clampMonster = (p) => p;
+  const E = 150;
+  for (const [x0, z0, x1, z1] of [[-E, -E, E, -E + 1], [-E, E - 1, E, E], [-E, -E, -E + 1, E], [E - 1, -E, E, E]]) colliders.push(new THREE.Box3(new THREE.Vector3(x0, -10, z0), new THREE.Vector3(x1, 40, z1)));
+  const _hc = new THREE.Vector3();
+  L.sun = smile;
+  L.update = (dt, time) => {
+    camera.getWorldPosition(_hc);
+    sky.position.copy(_hc);
+    smile.position.copy(_hc).addScaledVector(sunDir, 220);
+    smile.lookAt(_hc);
+    smile.rotateZ(Math.sin(time * 0.4) * 0.06);      // it rocks very slightly, like it's humming
+  };
+  L.env = () => {
+    scene.background = new THREE.Color(0xa9c3e6);
+    scene.fog = new THREE.Fog(0xc9d8ec, 110, 290);
+    hemi.color.set(0xf2f8ff); hemi.groundColor.set(0x7a9a3a);
+    L.hemiBase = 1.6;
+    sun.color.set(0xfff3d8); sun.intensity = 2.0; sun.castShadow = false;
+    L.sunOffset = [-20, 30, -25];
+    renderer.toneMapping = THREE.NoToneMapping;
+  };
   L.next = 'end';
   buildRoot = scene;
   return L;
@@ -3087,7 +3181,7 @@ function loadLevel(name, withSeed) {
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
-  L = name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  L = name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   groundAt = L.groundAt || null;
   L.env();
@@ -3368,7 +3462,7 @@ function peerOptions() {
 // Other players look like a little furry monkey with no legs and thick arms (Darren, 2026-12-19): happy on level 1, sadder on every level after.
 // The figure is sized for the push-yourself-along movement: eyes about 0.52 m off the ground (where the game
 // already holds your head), no legs, thick long arms reaching to wherever that player's real hands are.
-const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3, bench: 3 };
+const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3, bench: 3, hill: 3 };
 const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
   g.clearRect(0, 0, s, s);
   // tan face: two eye patches joined over a big muzzle
@@ -3743,7 +3837,7 @@ class Net {
 
 // ---------------------------------------------------------------- startup
 const params = new URLSearchParams(location.search);
-loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'bench' }[params.get('level')] || 'neighbourhood');
+loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'bench', 7: 'hill' }[params.get('level')] || 'neighbourhood');
 rig.position.set(L.start.x, L.start.y, L.start.z);
 rig.rotation.y = L.startYaw;
 renderer.setAnimationLoop(loop);
