@@ -15,8 +15,6 @@ const T = {
   groundFriction: 7.0,
   headRadius: 0.18,
   bodyRadius: 0.22,
-  playerScale: 0.55,       // starting VR player scale; fitPlayerScale then sets it from your real height (see mapHand)
-  reachFrac: 0.44,         // in VR your hands touch the ground this far below your real eyes, as a share of your real eye height
   bodyDrop: 0.3,           // body sphere sits this far under the head: eyes end up ~0.52 m off the ground (Darren: lower)
   snapTurn: Math.PI / 6,
   memories: 5,
@@ -3292,7 +3290,7 @@ const hands = [0, 1].map((i) => {
   const grip = renderer.xr.getControllerGrip(i);
   rig.add(grip);
   const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), new THREE.MeshLambertMaterial({ color: 0xe0b98c }));   // monkey hands
-  mitt.scale.set(1, 0.7, 1.35);   // (multiplied by 1 / playerScale in VR so the hands keep their size in the world)
+  mitt.scale.set(1, 0.7, 1.35);
   grip.add(mitt);
   const h = {
     grip, mitt, has: false, gamepad: null, handedness: '',
@@ -3301,7 +3299,7 @@ const hands = [0, 1].map((i) => {
   };
   grip.addEventListener('connected', (e) => {
     h.has = true; h.gamepad = e.data.gamepad; h.handedness = e.data.handedness;
-    mapHand(h, h.prevLocal); h.stuck = false;
+    h.prevLocal.copy(grip.position); h.stuck = false;
     if (h.handedness === 'left') attachWristHud(h);
   });
   grip.addEventListener('disconnected', () => { h.has = false; h.stuck = false; });
@@ -3526,23 +3524,8 @@ const _move = new THREE.Vector3(), _d = new THREE.Vector3(), _corr = new THREE.V
 const _head = new THREE.Vector3(), _body = new THREE.Vector3(), _tmp = new THREE.Vector3();
 let grounded = false;
 
-// The monkey's eyes are only ~0.52 m off the ground. In VR the whole rig (your head and both controllers) is scaled by
-// T.playerScale, so you are a small monkey: the ground sits about where your real hands reach with your arms hanging,
-// and your hands are drawn exactly where your controllers are. (Darren 2026-12-20: an earlier fix that only squashed the
-// hands' up/down reach drew the hands away from the controllers and made the floor hard to reach.)
-// h.local is the hand in rig space (unscaled real metres); handWorld applies the rig's scale.
-const _mh = new THREE.Vector3(), _mq = new THREE.Quaternion();
-function mapHand(h, out) {
-  return out.copy(h.grip.position);
-}
-// draw the mitt where the scaled hand is (it hangs off the controller, so move it into the controller's own space)
-function placeMitt(h) {
-  _mh.copy(h.local).sub(h.grip.position).applyQuaternion(_mq.copy(h.grip.quaternion).invert());
-  h.mitt.position.copy(_mh);
-  if (h.hud) h.hud.mesh.position.set(0, 0.05, 0.05).add(_mh);
-}
 function handWorld(h, out) {
-  return out.copy(h.local).multiplyScalar(rig.scale.x).applyQuaternion(rig.quaternion).add(rig.position);
+  return out.copy(h.local).applyQuaternion(rig.quaternion).add(rig.position);
 }
 
 // Hand push locomotion. Exported on window for the test harness.
@@ -3551,10 +3534,10 @@ function stepHands(dt) {
   let n = 0;
   for (const h of hands) {
     if (!h.has) continue;
-    mapHand(h, h.local);
+    h.local.copy(h.grip.position);
     if (h.stuck) {
       // how far the real hand moved this frame, in world space
-      _d.copy(h.local).sub(h.prevLocal).multiplyScalar(rig.scale.x).applyQuaternion(rig.quaternion);
+      _d.copy(h.local).sub(h.prevLocal).applyQuaternion(rig.quaternion);
       const away = _d.dot(h.normal);
       if (away > 0) _d.addScaledVector(h.normal, -away); // lifting off never drags you
       _move.sub(_d);
@@ -3566,7 +3549,7 @@ function stepHands(dt) {
         n++;
         h.stuck = true;
         h.normal.copy(_nrm);
-        const speed = velocity.length() + _d.copy(h.local).sub(h.prevLocal).length() * rig.scale.x / dt;
+        const speed = velocity.length() + _d.copy(h.local).sub(h.prevLocal).length() / dt;
         haptic(h, 0.15 + speed * 0.08, 25);
         sfx.tap(speed, h.world);
       }
@@ -3589,8 +3572,6 @@ function stepHands(dt) {
     rig.position.addScaledVector(velocity, dt);
   }
 
-  for (const h of hands) if (h.has) placeMitt(h);
-
   // release hands that have left their surface
   for (const h of hands) {
     if (!h.stuck) continue;
@@ -3598,7 +3579,6 @@ function stepHands(dt) {
     if (!collideSphere(h.world, T.handRadius + T.releaseMargin, _corr)) {
       h.stuck = false;
       if (!hands.some((o) => o.stuck)) {
-        velocity.divideScalar(rig.scale.x);              // hand moves are scaled down with you, so flings get the speed back
         velocity.multiplyScalar(T.flingBoost);
         if (velocity.length() > T.maxSpeed) velocity.setLength(T.maxSpeed);
       }
@@ -4264,7 +4244,7 @@ function loop() {
     const inXR = renderer.xr.isPresenting;
     rig.updateMatrixWorld(true);
     let contacts = 0;
-    if (inXR) { fitPlayerScale(dt); stepTurn(); contacts = stepHands(dt); } else if (desktop) stepDesktop(dt);
+    if (inXR) { stepTurn(); contacts = stepHands(dt); } else if (desktop) stepDesktop(dt);
     rig.updateMatrixWorld(true);
     resolveBody(dt, contacts > 0);
     L.wrap();
@@ -4773,23 +4753,6 @@ for (const b of document.querySelectorAll('.backBtn')) b.addEventListener('click
   showPanel(['modePanel']);
 });
 
-// Fit the player to the person: the ground sits where their hands are with arms hanging slightly bent (T.reachFrac of
-// their real eye height below their eyes), whether they're tall, short or seated (Darren 2026-12-20 "you can't even
-// touch the floor"). Eased slowly, and never while a hand is holding on, so it doesn't jolt you.
-function fitPlayerScale(dt) {
-  const eye = camera.position.y;                         // real eye height above the real floor (local-floor space)
-  if (!(eye > 0.6) || hands.some((h) => h.stuck)) return;
-  const reachWorld = T.bodyDrop + T.bodyRadius - T.handRadius;   // eye-to-ground minus hand radius, in game metres
-  const want = clamp(reachWorld / (T.reachFrac * Math.min(eye, 2.0)), 0.3, 1);
-  const k = rig.scale.x + (want - rig.scale.x) * Math.min(1, dt * 0.8);
-  if (Math.abs(k - rig.scale.x) > 1e-4) setPlayerScale(k);
-}
-function setPlayerScale(k) {
-  rig.scale.setScalar(k);
-  for (const h of hands) h.mitt.scale.set(1 / k, 0.7 / k, 1.35 / k);
-  rig.updateMatrixWorld(true);
-}
-
 function startXR() {
   sfx.init();
   navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] })
@@ -4799,10 +4762,9 @@ function startXR() {
       await renderer.xr.setSession(session);
       desktop = false;
       camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
-      setPlayerScale(T.playerScale);
       menu.style.display = 'none';
       resetGame();
-      session.addEventListener('end', () => { state = 'menu'; menu.style.display = 'flex'; setPlayerScale(1); });
+      session.addEventListener('end', () => { state = 'menu'; menu.style.display = 'flex'; });
     })
     .catch((err) => { vrBtn.textContent = 'VR FAILED: ' + err.message; });
 }
@@ -4820,7 +4782,6 @@ vrBtn.addEventListener('click', startXR);
 function startDesktop(withAudio = true) {
   if (withAudio) sfx.init();
   desktop = true;
-  setPlayerScale(1);
   for (const h of hands) h.mitt.visible = false;
   camera.position.set(0, 0.95, 0);
   menu.style.display = 'none';
@@ -4836,5 +4797,5 @@ deskBtn.addEventListener('click', () => startDesktop(true));
 window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
   stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, stepOwnArms, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; }, setView: (y, p) => { yaw = y; pitch = p; },
-  setPlayerScale, fitPlayerScale, get L() { return L; }, get state() { return state; }, get found() { return found; } };
+  get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);
