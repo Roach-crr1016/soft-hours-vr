@@ -15,7 +15,8 @@ const T = {
   groundFriction: 7.0,
   headRadius: 0.18,
   bodyRadius: 0.22,
-  playerScale: 0.5,        // in VR you are a half-size monkey: your whole real body (head AND hands) is scaled together (see mapHand)
+  playerScale: 0.55,       // starting VR player scale; fitPlayerScale then sets it from your real height (see mapHand)
+  reachFrac: 0.44,         // in VR your hands touch the ground this far below your real eyes, as a share of your real eye height
   bodyDrop: 0.3,           // body sphere sits this far under the head: eyes end up ~0.52 m off the ground (Darren: lower)
   snapTurn: Math.PI / 6,
   memories: 5,
@@ -4018,7 +4019,7 @@ function loop() {
     const inXR = renderer.xr.isPresenting;
     rig.updateMatrixWorld(true);
     let contacts = 0;
-    if (inXR) { stepTurn(); contacts = stepHands(dt); } else if (desktop) stepDesktop(dt);
+    if (inXR) { fitPlayerScale(dt); stepTurn(); contacts = stepHands(dt); } else if (desktop) stepDesktop(dt);
     rig.updateMatrixWorld(true);
     resolveBody(dt, contacts > 0);
     L.wrap();
@@ -4527,6 +4528,17 @@ for (const b of document.querySelectorAll('.backBtn')) b.addEventListener('click
   showPanel(['modePanel']);
 });
 
+// Fit the player to the person: the ground sits where their hands are with arms hanging slightly bent (T.reachFrac of
+// their real eye height below their eyes), whether they're tall, short or seated (Darren 2026-12-20 "you can't even
+// touch the floor"). Eased slowly, and never while a hand is holding on, so it doesn't jolt you.
+function fitPlayerScale(dt) {
+  const eye = camera.position.y;                         // real eye height above the real floor (local-floor space)
+  if (!(eye > 0.6) || hands.some((h) => h.stuck)) return;
+  const reachWorld = T.bodyDrop + T.bodyRadius - T.handRadius;   // eye-to-ground minus hand radius, in game metres
+  const want = clamp(reachWorld / (T.reachFrac * Math.min(eye, 2.0)), 0.3, 1);
+  const k = rig.scale.x + (want - rig.scale.x) * Math.min(1, dt * 0.8);
+  if (Math.abs(k - rig.scale.x) > 1e-4) setPlayerScale(k);
+}
 function setPlayerScale(k) {
   rig.scale.setScalar(k);
   for (const h of hands) h.mitt.scale.set(1 / k, 0.7 / k, 1.35 / k);
@@ -4579,5 +4591,5 @@ deskBtn.addEventListener('click', () => startDesktop(true));
 window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
   stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, stepOwnArms, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; }, setView: (y, p) => { yaw = y; pitch = p; },
-  setPlayerScale, get L() { return L; }, get state() { return state; }, get found() { return found; } };
+  setPlayerScale, fitPlayerScale, get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);
