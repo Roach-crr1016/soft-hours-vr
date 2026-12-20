@@ -2640,11 +2640,24 @@ function buildPartyLevel() {
   root.add(flags);
   // the folding chairs (Darren 2026-12-20: like his picture): grey painted steel-tube frame with a grey padded fabric
   // seat and backrest, as two instanced meshes (frame and padding) that share each chair's matrix. Sitter faces -z.
-  const steelTex = canvasTex(128, (g, sz) => {          // grey powder-coated steel: soft mottling and a few scuffs
-    g.fillStyle = '#8d9196'; g.fillRect(0, 0, sz, sz);
-    for (let i = 0; i < 400; i++) { const v = 125 + Math.random() * 40 | 0; g.fillStyle = `rgba(${v},${v + 3},${v + 7},0.25)`; g.fillRect(Math.random() * sz, Math.random() * sz, 2, 2); }
-    for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(60,60,64,${Math.random() * 0.35})`; g.fillRect(Math.random() * sz, Math.random() * sz, 1 + Math.random() * 5, 1); }
+  // (Darren 2026-12-20 "add a metal texture"): brushed grey steel with fine lengthwise grain, scratches and worn
+  // shiny patches, plus a painted-on reflection of the room (red walls, bright ceiling lights) so the tubes gleam
+  const steelTex = canvasTex(256, (g, sz) => {
+    g.fillStyle = '#9ea2a8'; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 700; i++) { const v = 110 + Math.random() * 110 | 0; g.fillStyle = `rgba(${v},${v + 2},${v + 6},${0.15 + Math.random() * 0.25})`; g.fillRect(Math.random() * sz, 0, 1, sz); }   // grain along the tube
+    for (let i = 0; i < 80; i++) { g.strokeStyle = `rgba(${Math.random() < 0.5 ? '235,238,242' : '55,57,60'},${0.25 + Math.random() * 0.35})`; g.lineWidth = 0.6;
+      const x = Math.random() * sz, y = Math.random() * sz; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 14, y + (Math.random() - 0.5) * 40); g.stroke(); }   // scratches
+    for (let i = 0; i < 6; i++) { const x = Math.random() * sz, y = Math.random() * sz, r = 10 + Math.random() * 25; const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(225,228,232,0.35)'); gr.addColorStop(1, 'rgba(225,228,232,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }   // rubbed-shiny spots
+    for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(110,62,35,${0.15 + Math.random() * 0.25})`; g.beginPath(); g.arc(Math.random() * sz, Math.random() * sz, 0.5 + Math.random() * 1.5, 0, 7); g.fill(); }   // rust specks
   });
+  const steelEnv = canvasTexWH(256, 128, (g, w0, h0) => {
+    const gr = g.createLinearGradient(0, 0, 0, h0);
+    gr.addColorStop(0, '#d8cfc8'); gr.addColorStop(0.35, '#8a2a2e'); gr.addColorStop(0.5, '#5a1418'); gr.addColorStop(0.55, '#1a1418'); gr.addColorStop(1, '#0c0a0c');
+    g.fillStyle = gr; g.fillRect(0, 0, w0, h0);
+    g.fillStyle = '#fffdf4'; for (let x = 0; x < w0; x += 32) g.fillRect(x + 8, 6, 14, 16);   // ceiling lights
+  }, false);
+  steelEnv.mapping = THREE.EquirectangularReflectionMapping;
   const fabricTex = canvasTex(128, (g, sz) => {         // grey woven upholstery: fine crossing threads, a little fuzz
     g.fillStyle = '#8e9093'; g.fillRect(0, 0, sz, sz);
     for (let y = 0; y < sz; y += 2) { g.fillStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.05})`; g.fillRect(0, y, sz, 1); }
@@ -2697,7 +2710,7 @@ function buildPartyLevel() {
   })();
   const chairPos = [];
   for (let r = 0; r < 6; r++) for (const x of [-5.5, -3.8, -2.1, 2.1, 3.8, 5.5]) chairPos.push(new THREE.Vector3(x + (rand() - 0.5) * 0.3, 0, -6 - r * 2.4 + (rand() - 0.5) * 0.3));
-  const chairs = new THREE.InstancedMesh(frameGeo, new THREE.MeshPhongMaterial({ map: steelTex, specular: 0x55585c, shininess: 40 }), chairPos.length);
+  const chairs = new THREE.InstancedMesh(frameGeo, new THREE.MeshPhongMaterial({ map: steelTex, specular: 0xd8dce2, shininess: 90, envMap: steelEnv, combine: THREE.MixOperation, reflectivity: 0.35 }), chairPos.length);
   const chairWood = new THREE.InstancedMesh(woodGeo, new THREE.MeshLambertMaterial({ map: fabricTex }), chairPos.length);
   const chairYaw = chairPos.map(() => (rand() - 0.5) * 0.12);
   const _cm = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _yAx = new THREE.Vector3(0, 1, 0);
