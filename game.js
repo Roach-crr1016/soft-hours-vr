@@ -1181,9 +1181,20 @@ const PLAIN_BLUE = 0x6f8096;
 const HALF = 90;                 // the plain is 180 m x 180 m inside its walls (Darren: "a lot bigger"; was 60 m)
 const PW_H = 34;                 // wall / roof height (the hilltop is ~12 m up)
 const HILL_Z = -36;              // the crest sits towards the far wall
-function plainHeight(x, z) {
+function plainHeightRaw(x, z) {
   const d2 = x * x + (z - HILL_Z) * (z - HILL_Z);
   return 12 * Math.exp(-d2 / (2 * 36 * 36)) + 0.6 * Math.sin(x * 0.09 + 1.3) * Math.cos(z * 0.075) + 0.6;
+}
+// the walk-in farmhouse sits on a flat pad of ground (Darren: "on a flat part of the map so it sits flat"):
+// dead flat within 10 m of its centre, easing back into the rolling grass by 18 m
+const HOUSE_SITE = { x: -52, z: 40 };
+const HOUSE_PAD_Y = plainHeightRaw(HOUSE_SITE.x, HOUSE_SITE.z);
+function plainHeight(x, z) {
+  const h = plainHeightRaw(x, z);
+  const d = Math.hypot(x - HOUSE_SITE.x, z - HOUSE_SITE.z);
+  if (d >= 18) return h;
+  const t = d <= 10 ? 1 : 1 - (d - 10) / 8, k = t * t * (3 - 2 * t);
+  return h + (HOUSE_PAD_Y - h) * k;
 }
 
 function buildPlainLevel() {
@@ -1278,16 +1289,14 @@ function buildPlainLevel() {
   // ---- the house you can go into (Darren, 2026-12-19): white walls, red roof, a doorway facing the middle of the
   // map, and one eye on the back wall inside. Look at that eye and the monster gets angry.
   const eyeHouse = (() => {
-    const p = freeSpot(40) || { x: 40, z: -40 };
+    const p = HOUSE_SITE;
     // shaped like Darren's picture (2026-12-19): a tall white two-storey farmhouse with a steep pale-grey gable
     // roof, its gable end (with the door) facing you, and a lower side wing with a red roof and a red porch roof
     const HW = 5.6, HD = 7.5, WH = 5.6, TK = 0.22, DW = 1.4, DH = 2.3, RH = 3.0;
     const WING = 4.2, WD = 5.2, WWH = 3.6;
     // door faces the middle of the map (snapped to a side so the walls stay square for collisions)
     const yaw = Math.abs(p.x) > Math.abs(p.z) ? (p.x > 0 ? -Math.PI / 2 : Math.PI / 2) : (p.z > 0 ? Math.PI : 0);
-    let fy = -Infinity;
-    for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [2, 0], [2, 1]]) fy = Math.max(fy, plainHeight(p.x + cx * HW / 2, p.z + cz * HD / 2));
-    fy += 0.05;
+    const fy = HOUSE_PAD_Y + 0.02;                // the flat pad it stands on
     const g = new THREE.Group();
     g.position.set(p.x, fy, p.z); g.rotation.y = yaw;
     root.add(g);
