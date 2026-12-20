@@ -1291,16 +1291,48 @@ function buildPlainLevel() {
     const g = new THREE.Group();
     g.position.set(p.x, fy, p.z); g.rotation.y = yaw;
     root.add(g);
-    const outside = new THREE.MeshLambertMaterial({ color: 0xf1efe9 });
-    const inside = new THREE.MeshLambertMaterial({ color: 0xd9cfb4, side: THREE.DoubleSide });
-    const floorM = new THREE.MeshLambertMaterial({ color: 0x8a6a4a });
-    const greyRoof = new THREE.MeshLambertMaterial({ color: 0xc9ccd0, side: THREE.DoubleSide });
-    const redRoof = new THREE.MeshLambertMaterial({ color: 0xb3262b, side: THREE.DoubleSide });
+    // textures (Darren: "give the house texture"): weathered white clapboard siding, grey and red shingle roofs,
+    // worn plank floor, faded striped wallpaper inside. One texture repeat = 1 m (boxGeo tiles by size).
+    const siding = canvasTex(256, (c, S) => {
+      c.fillStyle = '#efece4'; c.fillRect(0, 0, S, S);
+      const boards = 8, bh = S / boards;
+      for (let i = 0; i < boards; i++) {
+        const y = i * bh;
+        const grd = c.createLinearGradient(0, y, 0, y + bh);
+        grd.addColorStop(0, '#f7f5ef'); grd.addColorStop(0.8, '#e6e2d8'); grd.addColorStop(1, '#b9b4a8');
+        c.fillStyle = grd; c.fillRect(0, y, S, bh);
+        c.fillStyle = 'rgba(60,55,45,0.55)'; c.fillRect(0, y + bh - 2, S, 2);     // shadow line under each board
+      }
+      for (let i = 0; i < 900; i++) {                                           // grain, grime and peeling paint
+        c.fillStyle = `rgba(${90 + Math.random() * 40 | 0},${85 + Math.random() * 30 | 0},70,${Math.random() * 0.12})`;
+        c.fillRect(Math.random() * S, Math.random() * S, 6 + Math.random() * 40, 1);
+      }
+      for (let i = 0; i < 40; i++) { c.fillStyle = 'rgba(150,140,120,0.25)'; c.beginPath(); c.ellipse(Math.random() * S, Math.random() * S, 2 + Math.random() * 6, 1 + Math.random() * 2, 0, 0, 7); c.fill(); }
+    });
+    const planks = canvasTex(256, (c, S) => {
+      c.fillStyle = '#7d5a3a'; c.fillRect(0, 0, S, S);
+      for (let i = 0; i < 6; i++) {
+        c.fillStyle = ['#81603f', '#6f4f32', '#8a6745', '#76563a', '#7f5d3c', '#6a4b30'][i];
+        c.fillRect(i * S / 6, 0, S / 6 - 2, S);
+        for (let k = 0; k < 30; k++) { c.fillStyle = 'rgba(40,25,10,0.15)'; c.fillRect(i * S / 6 + Math.random() * (S / 6 - 4), Math.random() * S, 1, 10 + Math.random() * 40); }
+        c.fillStyle = '#3a2614'; c.fillRect(i * S / 6, (i * 97) % S, S / 6, 2);
+      }
+    });
+    const paper = canvasTex(256, (c, S) => {
+      c.fillStyle = '#d8ccae'; c.fillRect(0, 0, S, S);
+      for (let x = 0; x < S; x += 32) { c.fillStyle = 'rgba(150,120,90,0.25)'; c.fillRect(x, 0, 10, S); }
+      for (let i = 0; i < 300; i++) { c.fillStyle = `rgba(110,90,60,${Math.random() * 0.12})`; c.fillRect(Math.random() * S, Math.random() * S, 3, 3 + Math.random() * 20); }
+    });
+    const outside = new THREE.MeshLambertMaterial({ map: siding });
+    const inside = new THREE.MeshLambertMaterial({ map: paper, side: THREE.DoubleSide });
+    const floorM = new THREE.MeshLambertMaterial({ map: planks });
+    const greyRoof = photoMat('shingles', { color: 0xd2d4d8, side: THREE.DoubleSide });
+    const redRoof = photoMat('shingles', { color: 0xd23a3a, side: THREE.DoubleSide });
     const winM = new THREE.MeshBasicMaterial({ color: 0x2b2f36 });
     const trimM = new THREE.MeshLambertMaterial({ color: 0xffffff });
     const parts = [];
     const box = (x, y, z, w, h, d, m, solid = true) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      const mesh = new THREE.Mesh(boxGeo(w, h, d, 1.2), m);
       mesh.position.set(x, y + h / 2, z); g.add(mesh); if (solid) parts.push(mesh); return mesh;
     };
     // local frame: door wall at +z (towards the middle after turning), eye wall at -z
@@ -1312,25 +1344,28 @@ function buildPlainLevel() {
     box(-HW / 2 + side / 2, -2, HD / 2 - TK / 2, side, WH + 2, TK, outside);    // front wall either side of the door
     box(HW / 2 - side / 2, -2, HD / 2 - TK / 2, side, WH + 2, TK, outside);
     box(0, DH, HD / 2 - TK / 2, DW, WH - DH, TK, outside);                      // over the door
-    box(0, WH - 0.1, 0, HW, 0.1, HD, inside);                                   // ceiling
+    box(0, WH - 0.1, 0, HW, 0.1, HD, new THREE.MeshBasicMaterial({ map: paper, color: 0x8f877a }));   // ceiling (unlit, so the grass light doesn't turn it green)
     // steep gable roof running front to back, gable triangles front and back
     const slope = Math.hypot(HW / 2 + 0.35, RH);
     for (const sx of [-1, 1]) {
-      const r = new THREE.Mesh(new THREE.BoxGeometry(slope, 0.16, HD + 0.6), greyRoof);
+      const r = new THREE.Mesh(boxGeo(slope, 0.16, HD + 0.6, 1.5), greyRoof);
       r.position.set(sx * (HW / 4 + 0.09), WH + RH / 2, 0);
       r.rotation.z = -sx * Math.atan2(RH, HW / 2 + 0.35);
       g.add(r);
     }
     const gable = new THREE.Shape(); gable.moveTo(-HW / 2, 0); gable.lineTo(HW / 2, 0); gable.lineTo(0, RH); gable.closePath();
     for (const zz of [HD / 2, -HD / 2]) {
-      const gm = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshLambertMaterial({ color: 0xf1efe9, side: THREE.DoubleSide }));
+      const gg = new THREE.ShapeGeometry(gable);
+      const guv = gg.attributes.uv, gp = gg.attributes.position;
+      for (let i = 0; i < guv.count; i++) guv.setXY(i, gp.getX(i) / 1.2, gp.getY(i) / 1.2);   // siding at the same scale
+      const gm = new THREE.Mesh(gg, new THREE.MeshLambertMaterial({ map: siding, side: THREE.DoubleSide }));
       gm.position.set(0, WH, zz); g.add(gm);
     }
     // the lower side wing with its red roof and the red porch roof in front of it
     box(HW / 2 + WING / 2, -2, -HD / 2 + WD / 2, WING, WWH + 2, WD, outside);
-    const wr = new THREE.Mesh(new THREE.BoxGeometry(WING + 0.25, 0.16, WD + 0.5), redRoof);
+    const wr = new THREE.Mesh(boxGeo(WING + 0.25, 0.16, WD + 0.5, 1.5), redRoof);
     wr.position.set(HW / 2 + WING / 2 + 0.25, WWH + 0.35, -HD / 2 + WD / 2); wr.rotation.x = 0.18; g.add(wr);
-    const porch = new THREE.Mesh(new THREE.BoxGeometry(WING - 0.1, 0.12, HD - WD + 0.2), redRoof);
+    const porch = new THREE.Mesh(boxGeo(WING - 0.1, 0.12, HD - WD + 0.2, 1.5), redRoof);
     porch.position.set(HW / 2 + WING / 2 + 0.1, 2.6, -HD / 2 + WD + (HD - WD) / 2); porch.rotation.x = 0.15; g.add(porch);
     for (const px of [HW / 2 + 0.3, HW / 2 + WING - 0.2]) box(px, 0, HD / 2 - 0.2, 0.14, 2.6, 0.14, trimM);
     // dark windows like the picture: two up and two down on the gable end, more down the sides
@@ -1347,7 +1382,7 @@ function buildPlainLevel() {
     win(HW / 2 + WING + 0.005, 1.6, -HD / 2 + WD / 2, Math.PI / 2);
     // pale inside lining so the room reads as a room
     for (const [x, z, w, d] of [[-HW / 2 + TK + 0.01, 0, 0.02, HD - 2 * TK], [HW / 2 - TK - 0.01, 0, 0.02, HD - 2 * TK], [0, -HD / 2 + TK + 0.01, HW - 2 * TK, 0.02]]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, WH, d), inside); m.position.set(x, WH / 2, z); g.add(m);
+      const m = new THREE.Mesh(boxGeo(w, WH, d, 1.4), inside); m.position.set(x, WH / 2, z); g.add(m);
     }
     // the eye on the back wall
     // Darren: much bigger, and the same grey eye as level 5's sky (assets/field_eye.png), nearly filling the wall
