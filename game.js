@@ -2219,34 +2219,79 @@ function buildHillLevel() {
   smile.scale.set(62, 62, 1); smile.renderOrder = -9;
   root.add(smile);
   const sunDir = new THREE.Vector3(-0.55, 0.42, -0.72).normalize();
-  // one round tree on the right, near the top of the hill
-  const TX = 26, TZ = -62, ty = hillHeight(TX, TZ);
-  const bark = new THREE.MeshLambertMaterial({ color: 0x3a2a1e });
-  const leafMat = new THREE.MeshLambertMaterial({ color: 0x3e6224, flatShading: true });
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.62, 6.6, 9), bark);
-  trunk.position.set(TX, ty + 3.2, TZ); trunk.rotation.z = 0.05;
-  root.add(trunk);
-  for (const [a, l, r] of [[0.6, 2.8, 0.14], [2.4, 2.4, 0.12], [4.2, 2.6, 0.12], [-1.2, 2.2, 0.1]]) {   // spreading branches
-    const br = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r, l, 6), bark);
-    br.position.set(TX + Math.cos(a) * l * 0.4, ty + 6.2 + l * 0.25, TZ + Math.sin(a) * l * 0.4);
-    br.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
-    root.add(br);
-  }
-  const crown = new THREE.Group();
+  // one round tree on the right, near the top of the hill (Darren: "look more like a tree"): a short thick trunk with
+  // a root flare, limbs that fork out and up, and a wide rounded crown made of leafy clumps (dark core + leaf cards)
+  const TX = 24, TZ = -46, ty = hillHeight(TX, TZ);
   const tr = rand;
-  for (let i = 0; i < 26; i++) {     // a wide, round, lumpy crown, flatter underneath
-    const a = tr() * Math.PI * 2, rr = Math.sqrt(tr()) * 4.6;
-    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5 + tr() * 1.3, 1), leafMat);
-    blob.position.set(Math.cos(a) * rr, 1.2 + tr() * 2.6 - rr * 0.15, Math.sin(a) * rr);
-    blob.scale.y = 0.8;
-    crown.add(blob);
+  const barkTex = canvasTex(128, (g, sz) => {
+    g.fillStyle = '#4a3a2c'; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 70; i++) {             // vertical furrows
+      const x = Math.random() * sz, w = 1 + Math.random() * 3, v = 30 + Math.random() * 50 | 0;
+      g.fillStyle = `rgb(${v + 12},${v + 4},${v - 4})`; g.fillRect(x, 0, w, sz);
+    }
+    for (let i = 0; i < 300; i++) { const v = 40 + Math.random() * 60 | 0; g.fillStyle = `rgba(${v + 15},${v + 8},${v},0.6)`; g.fillRect(Math.random() * sz, Math.random() * sz, 2, 3 + Math.random() * 8); }
+  });
+  barkTex.repeat.set(2, 3);
+  const bark = new THREE.MeshLambertMaterial({ map: barkTex });
+  const _ua = new THREE.Vector3(0, 1, 0), _ub = new THREE.Vector3();
+  const limb = (p0, p1, r0, r1) => {          // a tapered branch from p0 to p1
+    const len = p0.distanceTo(p1);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 8), bark);
+    m.position.copy(p0).add(p1).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(_ua, _ub.copy(p1).sub(p0).normalize());
+    root.add(m);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(r1 * 1.05, 8, 6), bark); knot.position.copy(p1); root.add(knot);
+  };
+  const base = new THREE.Vector3(TX, ty - 0.3, TZ), fork = new THREE.Vector3(TX + 0.2, ty + 4.4, TZ - 0.1);
+  limb(base, fork, 0.75, 0.5);
+  const flare = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.15, 0.7, 10), bark); flare.position.set(TX, ty + 0.05, TZ); root.add(flare);
+  const clumps = [];
+  const NL = 6;
+  for (let i = 0; i < NL; i++) {
+    const a = (i / NL) * Math.PI * 2 + tr() * 0.6, out = 3.2 + tr() * 2.4, up = 2.2 + tr() * 1.8;
+    const mid = new THREE.Vector3(fork.x + Math.cos(a) * out * 0.55, fork.y + up * 0.55, fork.z + Math.sin(a) * out * 0.55);
+    limb(fork, mid, 0.34, 0.2);
+    for (const da of [-0.45, 0.45]) {          // each limb forks in two
+      const b2 = a + da + (tr() - 0.5) * 0.3, o2 = out + 0.8 + tr() * 1.6;
+      const tip = new THREE.Vector3(fork.x + Math.cos(b2) * o2, fork.y + up + tr() * 1.4, fork.z + Math.sin(b2) * o2);
+      limb(mid, tip, 0.18, 0.07);
+      clumps.push(tip);
+    }
   }
-  crown.position.set(TX, ty + 6.6, TZ); crown.scale.setScalar(1.35);
-  root.add(crown);
-  colliders.push(new THREE.Box3(new THREE.Vector3(TX - 0.55, ty - 1, TZ - 0.55), new THREE.Vector3(TX + 0.55, ty + 6.4, TZ + 0.55)));
+  clumps.push(new THREE.Vector3(fork.x, fork.y + 5.6, fork.z), new THREE.Vector3(fork.x + 1.5, fork.y + 5, fork.z + 1.2), new THREE.Vector3(fork.x - 1.6, fork.y + 5.1, fork.z - 1));
+  // leaf texture: lots of small overlapping leaves, transparent between them
+  const leafTex = canvasTex(256, (g, sz) => {
+    g.clearRect(0, 0, sz, sz);
+    const cols = ['#2f5a1e', '#3c6d24', '#4a7f2c', '#28491a', '#5a8f34', '#36632a'];
+    for (let i = 0; i < 520; i++) {
+      const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * sz * 0.44;
+      const x = sz / 2 + Math.cos(a) * rr, y = sz / 2 + Math.sin(a) * rr;
+      g.fillStyle = cols[i % cols.length];
+      g.beginPath(); g.ellipse(x, y, 4 + Math.random() * 5, 2 + Math.random() * 2.5, Math.random() * 3.2, 0, 7); g.fill();
+    }
+  }, false);
+  const coreMat = new THREE.MeshLambertMaterial({ color: 0x2c4a1a });
+  const cardMat = new THREE.MeshLambertMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide });
+  const CARDS = 22;
+  const cores = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), coreMat, clumps.length);
+  const cards = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), cardMat, clumps.length * CARDS);
+  const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _e4 = new THREE.Euler(), _s4 = new THREE.Vector3(), _p4 = new THREE.Vector3();
+  clumps.forEach((c, i) => {
+    const r = 1.7 + tr() * 0.9;
+    _m4.compose(c, _q4.identity(), _s4.set(r, r * 0.78, r)); cores.setMatrixAt(i, _m4);
+    for (let k = 0; k < CARDS; k++) {           // leaf cards scattered over the clump's surface, any which way
+      const u = tr() * 2 - 1, th = tr() * Math.PI * 2, rr = r * (0.75 + tr() * 0.4);
+      _p4.set(Math.sqrt(1 - u * u) * Math.cos(th) * rr, u * rr * 0.78, Math.sqrt(1 - u * u) * Math.sin(th) * rr).add(c);
+      _q4.setFromEuler(_e4.set(tr() * 6.3, tr() * 6.3, tr() * 6.3));
+      const sc = 1.6 + tr() * 1.2;
+      _m4.compose(_p4, _q4, _s4.set(sc, sc, sc)); cards.setMatrixAt(i * CARDS + k, _m4);
+    }
+  });
+  root.add(cores, cards);
+  colliders.push(new THREE.Box3(new THREE.Vector3(TX - 0.8, ty - 1, TZ - 0.8), new THREE.Vector3(TX + 0.8, ty + 4.4, TZ + 0.8)));
   // touching the tree is the way on (my guess): for now it leads to the ending
-  L.exitPoint = new THREE.Vector3(TX, ty + 0.5, TZ);
-  L.exitAlways = true;
+  L.exitPoint = new THREE.Vector3(TX, ty + 0.5, TZ);   // (checked in L.update: the trunk is thick now)
+  L.exitAlways = false;
   L.exitGlow = new THREE.MeshBasicMaterial();
   L.exitMaxOpacity = 0;
   L.start = new THREE.Vector3(0, hillHeight(0, 40), 40);
@@ -2257,7 +2302,7 @@ function buildHillLevel() {
   L.clampMonster = (p) => p;
   const E = 150;
   for (const [x0, z0, x1, z1] of [[-E, -E, E, -E + 1], [-E, E - 1, E, E], [-E, -E, -E + 1, E], [E - 1, -E, E, E]]) colliders.push(new THREE.Box3(new THREE.Vector3(x0, -10, z0), new THREE.Vector3(x1, 40, z1)));
-  const _hc = new THREE.Vector3();
+  const _hc = new THREE.Vector3(), _hp7 = new THREE.Vector3();
   L.sun = smile;
   L.update = (dt, time) => {
     camera.getWorldPosition(_hc);
@@ -2265,6 +2310,10 @@ function buildHillLevel() {
     smile.position.copy(_hc).addScaledVector(sunDir, 220);
     smile.lookAt(_hc);
     smile.rotateZ(Math.sin(time * 0.4) * 0.06);      // it rocks very slightly, like it's humming
+    if (state !== 'playing') return;
+    let at = Math.hypot(_hc.x - TX, _hc.z - TZ) < 1.35 && _hc.y < ty + 4;
+    for (const h of hands) if (h.has && handWorld(h, _hp7).y < ty + 4 && Math.hypot(_hp7.x - TX, _hp7.z - TZ) < 1.05) at = true;
+    if (at) finishLevel();
   };
   L.env = () => {
     scene.background = new THREE.Color(0xa9c3e6);
