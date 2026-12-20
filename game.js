@@ -1955,6 +1955,53 @@ function buildBenchLevel() {
   const grassMat = root.children[0].material, grassCol = grassMat.color.clone();
   const _st = new THREE.Vector3();
   L.sat = () => satAt >= 0; L.seat = seat;
+  // After the sky goes black (Darren): you can move again and his eye flowers + eye mushrooms sprout out of the grass,
+  // nearest first, spreading outward (assets/bench_daisy.png, bench_blueflower.png, bench_mushroom.png).
+  const holdPos = new THREE.Vector3();
+  const sproutTex = ['bench_daisy.png', 'bench_blueflower.png', 'bench_mushroom.png'].map((n) => {
+    const t = photo(n); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t;
+  });
+  const sproutAsp = [660 / 621, 498 / 495, 291 / 318];            // height / width of each cut-out
+  const sproutMats = sproutTex.map((t) => new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.45, side: THREE.DoubleSide, fog: false }));
+  const stemMat = new THREE.MeshBasicMaterial({ color: 0x3f6a2a, fog: false });
+  const stemGeo = new THREE.CylinderGeometry(0.025, 0.04, 1, 6); stemGeo.translate(0, 0.5, 0);
+  const quadGeo = new THREE.PlaneGeometry(1, 1);
+  const sprouts = [];
+  {
+    const sr = rand; // the level's seeded random stream
+    for (let i = 0; i < 160; i++) {
+      const a = sr() * Math.PI * 2, r = 2.5 + Math.pow(sr(), 0.7) * 48;
+      const x = seat.x + Math.cos(a) * r, z = seat.z + Math.sin(a) * r;
+      const kind = sr() < 0.3 ? 2 : (sr() < 0.5 ? 0 : 1);
+      const w = kind === 2 ? 0.45 + sr() * 1.1 : 0.5 + sr() * 1.0;
+      const stemH = kind === 2 ? 0 : 0.35 + sr() * 1.1;
+      const g = new THREE.Group();
+      const head = new THREE.Mesh(quadGeo, sproutMats[kind]);
+      head.scale.set(w, w * sproutAsp[kind], 1);
+      head.position.y = stemH + (kind === 2 ? w * sproutAsp[kind] * 0.5 : w * sproutAsp[kind] * 0.38);
+      g.add(head);
+      if (stemH > 0) { const st = new THREE.Mesh(stemGeo, stemMat); st.scale.y = stemH + 0.1; g.add(st); }
+      g.position.set(x, benchHeight(x, z) - 0.02, z);
+      g.scale.setScalar(0.001); g.visible = false;
+      root.add(g);
+      sprouts.push({ g, r, at: 0, delay: r * 0.32 + sr() * 1.5, wob: sr() * 6 });
+    }
+  }
+  const _cp = new THREE.Vector3();
+  let blackAt = -1;
+  const stepSprouts = () => {
+    camera.getWorldPosition(_cp);
+    const t = lt6 - blackAt;
+    for (const s of sprouts) {
+      const u = (t - s.delay) / 1.4;
+      if (u <= 0) continue;
+      if (!s.g.visible) { s.g.visible = true; if (s.r < 9) sfx.creak(s.g.position); }
+      const e = u >= 1 ? 1 : 1 + 2.7 * Math.pow(u - 1, 3) + 1.7 * Math.pow(u - 1, 2);   // overshoot, then settle
+      s.g.scale.setScalar(Math.max(0.001, e));
+      s.g.rotation.y = Math.atan2(_cp.x - s.g.position.x, _cp.z - s.g.position.z);   // the eyes always face you
+      s.g.rotation.z = Math.sin(lt6 * 0.8 + s.wob) * 0.04;
+    }
+  };
   typer.visible = false;
   L.update = (dt) => {
     if (L.sky) camera.getWorldPosition(L.sky.position);
@@ -1964,7 +2011,7 @@ function buildBenchLevel() {
       camera.getWorldPosition(_st);
       let on = Math.abs(_st.x - seat.x) < 1.1 && Math.abs(_st.z - seat.z) < 0.45 && _st.y - seat.y < 1.0 && _st.y > seat.y - 0.2;
       for (const h of hands) if (h.has && handWorld(h, _st).distanceTo(seat) < 0.5) on = true;
-      if (on) { satAt = lt6; sunBase6 = sun.intensity; stopMusic = sfx.loopFile('assets/bench_piano.mp3', 0.9); for (const h of hands) haptic(h, 0.5, 300); }
+      if (on) { satAt = lt6; sunBase6 = sun.intensity; holdPos.copy(rig.position); stopMusic = sfx.loopFile('assets/bench_piano.mp3', 0.9); for (const h of hands) haptic(h, 0.5, 300); }
     }
     if (satAt >= 0) {
       const k = clamp((lt6 - satAt) / 3, 0, 1);                 // the sky drains to black over 3 s
@@ -1974,6 +2021,8 @@ function buildBenchLevel() {
       hemi.intensity = L.hemiBase * (1 - 0.75 * k);
       sun.intensity = sunBase6 * (1 - 0.85 * k);
       grassMat.color.copy(grassCol).multiplyScalar(1 - 0.4 * k);
+      if (k < 1) { rig.position.copy(holdPos); velocity.set(0, 0, 0); }   // held on the bench while the sky drains
+      else { if (blackAt < 0) blackAt = lt6; stepSprouts(); }
     }
     if (done) return;
     tt += dt;
