@@ -15,6 +15,7 @@ const T = {
   groundFriction: 7.0,
   headRadius: 0.18,
   bodyRadius: 0.22,
+  armScale: 0.5,           // how far your hands reach up/down from your head is shrunk to monkey size (see mapHand)
   bodyDrop: 0.3,           // body sphere sits this far under the head: eyes end up ~0.52 m off the ground (Darren: lower)
   snapTurn: Math.PI / 6,
   memories: 5,
@@ -2345,7 +2346,7 @@ const hands = [0, 1].map((i) => {
   };
   grip.addEventListener('connected', (e) => {
     h.has = true; h.gamepad = e.data.gamepad; h.handedness = e.data.handedness;
-    h.prevLocal.copy(grip.position); h.stuck = false;
+    mapHand(h, h.prevLocal); h.stuck = false;
     if (h.handedness === 'left') attachWristHud(h);
   });
   grip.addEventListener('disconnected', () => { h.has = false; h.stuck = false; });
@@ -2570,6 +2571,22 @@ const _move = new THREE.Vector3(), _d = new THREE.Vector3(), _corr = new THREE.V
 const _head = new THREE.Vector3(), _body = new THREE.Vector3(), _tmp = new THREE.Vector3();
 let grounded = false;
 
+// The monkey's eyes are only ~0.52 m off the ground, but your real hands hang ~0.8 m below your real head, so 1:1 hands
+// sat inside the ground and kept getting caught and dragged down (Darren). The in-game hand is your real hand's offset
+// from your head with its up/down part scaled to monkey size, so relaxed hands hang just above the grass and you reach
+// down to push. Sideways and forward/back stay 1:1, so sweeping along the ground moves you exactly as before.
+const _mh = new THREE.Vector3(), _mq = new THREE.Quaternion();
+function mapHand(h, out) {
+  out.copy(h.grip.position).sub(camera.position);
+  out.y *= T.armScale;
+  return out.add(camera.position);
+}
+// draw the mitt where the scaled hand is (it hangs off the controller, so move it into the controller's own space)
+function placeMitt(h) {
+  _mh.copy(h.local).sub(h.grip.position).applyQuaternion(_mq.copy(h.grip.quaternion).invert());
+  h.mitt.position.copy(_mh);
+  if (h.hud) h.hud.mesh.position.set(0, 0.05, 0.05).add(_mh);
+}
 function handWorld(h, out) {
   return out.copy(h.local).applyQuaternion(rig.quaternion).add(rig.position);
 }
@@ -2580,7 +2597,7 @@ function stepHands(dt) {
   let n = 0;
   for (const h of hands) {
     if (!h.has) continue;
-    h.local.copy(h.grip.position);
+    mapHand(h, h.local);
     if (h.stuck) {
       // how far the real hand moved this frame, in world space
       _d.copy(h.local).sub(h.prevLocal).applyQuaternion(rig.quaternion);
@@ -2618,6 +2635,8 @@ function stepHands(dt) {
     rig.position.addScaledVector(velocity, dt);
   }
 
+  for (const h of hands) if (h.has) placeMitt(h);
+
   // release hands that have left their surface
   for (const h of hands) {
     if (!h.stuck) continue;
@@ -2625,6 +2644,7 @@ function stepHands(dt) {
     if (!collideSphere(h.world, T.handRadius + T.releaseMargin, _corr)) {
       h.stuck = false;
       if (!hands.some((o) => o.stuck)) {
+        if (velocity.y > 0) velocity.y /= T.armScale;    // up/down hand moves are scaled, so jumps get it back
         velocity.multiplyScalar(T.flingBoost);
         if (velocity.length() > T.maxSpeed) velocity.setLength(T.maxSpeed);
       }

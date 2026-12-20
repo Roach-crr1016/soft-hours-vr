@@ -28,6 +28,7 @@ A small dreamcore VR horror game. You move only with your hands: put them on the
 | VR | |
 |---|---|
 | Hands on floor or wall, drag | Move the opposite way |
+| Arms relaxed at your sides | Hands hang just above the grass and touch nothing: reach down a little to grab the ground |
 | Shove down hard, then let go | Jump or fling |
 | Right thumbstick left/right | Snap turn |
 | Touch a music box | Collect it |
@@ -78,7 +79,7 @@ For local testing you can run your own PeerJS server and add `?peerhost=127.0.0.
 
 These were tested in headless Chrome:
 - The page loads with no errors.
-- Movement math with simulated hands. A 0.4 m hand drag moved the body 0.4 m. Lifting a hand releases it without pulling you. A downward shove gave a jump of about 1.2 m.
+- Movement math with simulated hands. A 0.4 m hand drag moved the body 0.4 m. Lifting a hand releases it without pulling you. A downward shove gave a jump of about 1.2 m. Since the monkey is short, how far your hands go up or down from your head is halved in game (sideways and forward/back stay 1:1), so relaxed hands no longer sit inside the ground and get caught; jumps get the halved up/down speed back on release.
 - Walls stop you.
 - Collecting all 5 boxes opens the door, and touching the door wins.
 - The monster catches you from behind and the game resets.
