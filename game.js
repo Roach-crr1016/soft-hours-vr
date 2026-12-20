@@ -1839,6 +1839,224 @@ function buildFieldLevel() {
     sun.color.set(0xfff6e4); sun.intensity = 1.7; sun.castShadow = false;
     renderer.toneMapping = THREE.NoToneMapping;
   };
+  L.next = 'playplace';             // falling through the pit lands you in level 6 (Darren)
+  buildRoot = scene;
+  return L;
+}
+
+
+// ================================================================ LEVEL 6: THE PLAY PLACE (Darren, 2026-12-20)
+// From his picture of an indoor kids' jungle gym: a huge ball pit full of coloured balls, a wide wavy rainbow slide
+// coming down off a climbing tower into it, green arched railings and netting, padded platforms and bridges, cartoon
+// trees on the walls. Empty, bright and humming. You drop into the ball pit from the level 5 pit.
+function slideHeightAt(z) {           // the rainbow slide's surface: 4.2 m at the top (z = 7), wavy, down to 0.25 m in the pit
+  const t = clamp((7 - z) / 11, 0, 1);
+  return 0.25 + 3.95 * (1 - t) + 0.45 * Math.sin(t * Math.PI * 3) * (1 - t) * t * 4;
+}
+function buildPlayLevel() {
+  const root = new THREE.Group();
+  buildRoot = root;
+  const L = { name: 'playplace', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
+  const RX = 22, RZ = 18, RH = 9;
+  const solid = (x, y0, z, w, h, d, m, tile = 1) => {
+    const mesh = new THREE.Mesh(boxGeo(w, h, d, tile), m);
+    mesh.position.set(x, y0 + h / 2, z); root.add(mesh);
+    colliders.push(new THREE.Box3().setFromCenterAndSize(mesh.position, new THREE.Vector3(w, h, d)));
+    return mesh;
+  };
+  const lam = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra });
+  // padded foam floor tiles in bright colours
+  const foam = canvasTex(256, (c, S) => {
+    const cols = ['#e8423f', '#f6c33b', '#3fa6e8', '#53c25a'];
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { c.fillStyle = cols[(i * 2 + j) % 4]; c.fillRect(i * S / 2, j * S / 2, S / 2, S / 2); }
+    c.strokeStyle = 'rgba(0,0,0,0.18)'; c.lineWidth = 3; c.strokeRect(0, 0, S, S); c.strokeRect(0, 0, S / 2, S / 2); c.strokeRect(S / 2, S / 2, S / 2, S / 2);
+  });
+  // walls: pale mint with big cartoon pine trees and green hills, like the back wall in the picture
+  const wallTex = canvasTexWH(1024, 256, (c, W, H) => {
+    c.fillStyle = '#cfeee0'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#9fd98a'; c.beginPath(); c.moveTo(0, H);
+    for (let x = 0; x <= W; x += 32) c.lineTo(x, H * 0.72 - Math.sin(x / W * Math.PI * 4) * 22);
+    c.lineTo(W, H); c.fill();
+    for (let i = 0; i < 6; i++) {
+      const x = 80 + i * 170, h = 120 + (i % 3) * 25;
+      c.fillStyle = '#7a5230'; c.fillRect(x - 6, H * 0.72 - 10, 12, 26);
+      c.fillStyle = ['#2e9c4a', '#3fb35a', '#27884a'][i % 3];
+      for (let k = 0; k < 3; k++) { c.beginPath(); const y = H * 0.72 - 10 - k * h / 3.4; c.moveTo(x - 46 + k * 9, y); c.lineTo(x + 46 - k * 9, y); c.lineTo(x, y - h / 2.2); c.fill(); }
+    }
+    c.fillStyle = '#ffffff'; for (let i = 0; i < 5; i++) { c.beginPath(); c.ellipse(100 + i * 210, 40 + (i % 2) * 20, 50, 16, 0, 0, 7); c.fill(); }
+  });
+  wallTex.wrapT = THREE.ClampToEdgeWrapping;
+  const floorM = lam(0xffffff, { map: foam });
+  // floor around the ball pit (the pit is x -7..7, z -12..-1, its bottom lower down)
+  const PX0 = -7, PX1 = 7, PZ0 = -12, PZ1 = -1, PIT_Y = -0.45;
+  for (const [x0, x1, z0, z1] of [[-RX, PX0, -RZ, RZ], [PX1, RX, -RZ, RZ], [PX0, PX1, PZ1, RZ], [PX0, PX1, -RZ, PZ0]]) {
+    const f = solid((x0 + x1) / 2, -1, (z0 + z1) / 2, x1 - x0, 1, z1 - z0, floorM, 2);
+  }
+  // pit bottom: painted with more balls, so no gaps show between the real ones
+  const ballsTex = canvasTex(256, (c, S) => {
+    c.fillStyle = '#2f5fae'; c.fillRect(0, 0, S, S);
+    const cols = ['#e8323c', '#f7d23a', '#2f8de4', '#43c159', '#f08a2b', '#ffffff', '#d94fb0'];
+    for (let i = 0; i < 900; i++) {
+      const x = Math.random() * S, y = Math.random() * S, r = 9 + Math.random() * 3;
+      const g = c.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
+      const col = cols[i % cols.length]; g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, col); g.addColorStop(1, 'rgba(0,0,0,0.6)');
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    }
+  });
+  solid(0, -2, (PZ0 + PZ1) / 2, PX1 - PX0, 2 + PIT_Y, PZ1 - PZ0, lam(0xffffff, { map: ballsTex }), 1.6);
+  // soft padded rim round the pit (blue cushions), with a gap at the far side to climb out
+  const rimM = lam(0x2f6fd0);
+  solid(0, 0, PZ0 - 0.3, PX1 - PX0 + 1.2, 0.55, 0.6, rimM);
+  solid(PX0 - 0.3, 0, (PZ0 + PZ1) / 2, 0.6, 0.55, PZ1 - PZ0, rimM);
+  solid(PX1 + 0.3, 0, (PZ0 + PZ1) / 2, 0.6, 0.55, PZ1 - PZ0, rimM);
+  const fw = PX1 - 0.3 - 2.7;                                                   // front rim, with a gap where the slide comes in
+  solid(-2.7 - fw / 2, 0, PZ1 + 0.3, fw + 0.6, 0.55, 0.6, rimM);
+  solid(2.7 + fw / 2, 0, PZ1 + 0.3, fw + 0.6, 0.55, 0.6, rimM);
+  // the balls: thousands of shiny coloured balls filling the pit up to the floor
+  {
+    const BR = 0.11, cols = [0xe8323c, 0xf7d23a, 0x2f8de4, 0x43c159, 0xf08a2b, 0xffffff, 0xd94fb0];
+    const geo = new THREE.SphereGeometry(BR, 8, 6);
+    const n = 5200;
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshPhongMaterial({ shininess: 80, specular: 0x666666 }), n);
+    const m = new THREE.Matrix4(), c = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const x = PX0 + 0.1 + Math.random() * (PX1 - PX0 - 0.2), z = PZ0 + 0.1 + Math.random() * (PZ1 - PZ0 - 0.2);
+      const y = -0.1 + Math.random() * 0.12 - (i % 2 === 0 ? 0.17 : 0);
+      m.makeTranslation(x, y, z); im.setMatrixAt(i, m);
+      im.setColorAt(i, c.setHex(cols[(Math.random() * cols.length) | 0]));
+    }
+    im.computeBoundingSphere();
+    root.add(im);
+  }
+  // room shell
+  const wallM = lam(0xffffff, { map: wallTex });
+  wallTex.repeat.set(1, 1);
+  for (const [x, z, w, d, rep] of [[0, -RZ - 0.25, RX * 2, 0.5, 2], [0, RZ + 0.25, RX * 2, 0.5, 2], [-RX - 0.25, 0, 0.5, RZ * 2, 1.6], [RX + 0.25, 0, 0.5, RZ * 2, 1.6]]) {
+    const geo = new THREE.BoxGeometry(w, RH, d);
+    const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * rep);
+    const mesh = new THREE.Mesh(geo, wallM); mesh.position.set(x, RH / 2, z); root.add(mesh);
+    colliders.push(new THREE.Box3().setFromObject(mesh));
+  }
+  wallTex.wrapS = THREE.RepeatWrapping;
+  solid(0, RH, 0, RX * 2 + 1, 0.4, RZ * 2 + 1, new THREE.MeshBasicMaterial({ color: 0xd4d9dd }));   // ceiling tiles
+  // humming fluorescent panels in the ceiling
+  for (let x = -15; x <= 15; x += 7.5) for (let z = -12; z <= 12; z += 6) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ color: 0xf8fbff }));
+    p.rotation.x = Math.PI / 2; p.position.set(x, RH - 0.01, z); root.add(p);
+  }
+  // ---- the tall tower the slide starts from (yellow posts, red deck at 4.2 m), steps up its back
+  const post = (x, z, h, col) => solid(x, 0, z, 0.25, h, 0.25, lam(col));
+  const deckY = 4.2;
+  for (const [x, z] of [[-3, 7], [3, 7], [-3, 11], [3, 11]]) post(x, z, deckY + 1.6, 0xf2c230);
+  solid(0, deckY - 0.25, 9, 6.25, 0.25, 4.25, lam(0xd8352f));
+  // padded steps up the back of the tower (big chunky blocks, monkey-sized)
+  for (let i = 0; i < 9; i++) solid(4.4, 0, 11.6 - i * 0.55, 2.4, 0.47 * (i + 1), 0.55, lam([0x3fa6e8, 0x53c25a, 0xf6c33b][i % 3]));
+  // the rainbow slide: five lanes, red to blue, a wavy ramp from the deck down into the balls
+  {
+    const lanes = [0xe8323c, 0xf08a2b, 0xf7d23a, 0x43c159, 0x2f8de4], LW = 1.0, Z0 = 7, Z1 = -4, SEGS = 60;
+    lanes.forEach((col, li) => {
+      const x0 = -2.5 + li * LW;
+      const pos = [], idx = [];
+      for (let k = 0; k <= SEGS; k++) {
+        const z = Z0 + (Z1 - Z0) * k / SEGS, y = slideHeightAt(z);
+        for (const xx of [x0, x0 + LW * 0.5, x0 + LW]) {
+          const dip = xx === x0 + LW * 0.5 ? -0.08 : 0;            // each lane is a shallow trough
+          pos.push(xx, y + dip, z);
+        }
+        if (k > 0) { const b = k * 3, a = b - 3; idx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2); }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      root.add(new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: col, shininess: 90, side: THREE.DoubleSide })));
+    });
+    // low side walls on the slide and the underside supports
+    for (const sx of [-2.6, 2.6]) for (let k = 0; k < 22; k++) {
+      const z = Z0 + (Z1 - Z0) * (k + 0.5) / 22, y = slideHeightAt(z);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.4, 0.55), lam(0x2f8de4)); rail.position.set(sx, y + 0.15, z); root.add(rail);
+    }
+  }
+  // ---- a second, lower climbing tower with netting and a bridge with green arches (x 10..16)
+  const T2 = { x: 13, z: 6, y: 2.2 };
+  for (const [x, z] of [[10.5, 3.5], [15.5, 3.5], [10.5, 8.5], [15.5, 8.5]]) post(x, z, T2.y + 3.4, 0x43c159);
+  solid(T2.x, T2.y - 0.25, T2.z, 5.25, 0.25, 5.25, lam(0x2f8de4));
+  solid(T2.x, T2.y + 2.4, T2.z, 5.6, 0.25, 5.6, lam(0x7fd06a));                             // little roof
+  for (let i = 0; i < 5; i++) solid(T2.x, 0, 9.4 + i * 0.55, 2.2, 0.45 * (5 - i), 0.55, lam([0xf6c33b, 0xe8423f][i % 2]));
+  // a sloping bridge from the slide tower's deck down to tower 2, with green arches over it like the picture
+  const arch = new THREE.TorusGeometry(1.1, 0.07, 8, 24, Math.PI);
+  const archM = lam(0x3fbf3f);
+  const bridgeLen = 10.5 - 3.2, steps = 8;
+  for (let i = 0; i < steps; i++) {
+    const x = 3.2 + (i + 0.5) * bridgeLen / steps, y = deckY + (T2.y - deckY) * (i + 0.5) / steps;
+    solid(x, y - 0.22, 7.6, bridgeLen / steps + 0.02, 0.22, 2.2, lam(0xf6c33b));
+    const a = new THREE.Mesh(arch, archM); a.position.set(x, y, 7.6); a.rotation.y = Math.PI / 2; root.add(a);
+  }
+  // netting: see-through green mesh panels round tower 2 and along the bridge
+  const netTex = canvasTex(128, (c, S) => {
+    c.clearRect(0, 0, S, S); c.strokeStyle = '#1f7a2c'; c.lineWidth = 3;
+    for (let i = 0; i <= S; i += 16) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, S); c.stroke(); c.beginPath(); c.moveTo(0, i); c.lineTo(S, i); c.stroke(); }
+  });
+  netTex.colorSpace = THREE.SRGBColorSpace;
+  const netM = new THREE.MeshLambertMaterial({ map: netTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide });
+  const net = (x, y, z, w, h, ry) => {
+    const g = new THREE.PlaneGeometry(w, h); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * h);
+    const m = new THREE.Mesh(g, netM); m.position.set(x, y, z); m.rotation.y = ry; root.add(m);
+    const b = new THREE.Box3().setFromObject(m); b.expandByScalar(0.04); colliders.push(b);
+  };
+  net(T2.x, T2.y + 1.1, 3.5, 5, 2.2, 0); net(15.5, T2.y + 1.1, T2.z, 5, 2.2, Math.PI / 2);
+  // red tube slide off tower 2 back to the floor (a curved tube to look at, solid as a ramp)
+  {
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(15.5, T2.y + 0.4, 4), new THREE.Vector3(18, 1.6, 1), new THREE.Vector3(17, 0.8, -3), new THREE.Vector3(14.5, 0.5, -5.5)]);
+    root.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.55, 14, false), new THREE.MeshPhongMaterial({ color: 0xe8323c, shininess: 60, side: THREE.DoubleSide })));
+  }
+  // a few big soft shapes on the floor to climb on
+  for (const [x, z, col] of [[-15, 10, 0xf6c33b], [-13, -6, 0xd94fb0], [15, -12, 0x43c159], [-17, -14, 0x3fa6e8]]) {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.9, 20), lam(col)); c.position.set(x, 0.45, z); root.add(c);
+    colliders.push(new THREE.Box3().setFromCenterAndSize(c.position, new THREE.Vector3(1.9, 0.9, 1.9)));
+  }
+  // the slide is a smooth floor you can slide down (a heightfield inside its footprint)
+  L.groundAt = (x, z) => (Math.abs(x) <= 2.5 && z <= 7 && z >= -4 ? slideHeightAt(z) : -100);
+  // the way on (my guess until Darren says): a little black door up on tower 2, under its roof
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.8, 0.1), new THREE.MeshBasicMaterial({ color: 0x050506 }));
+  door.position.set(T2.x, T2.y + 0.9, T2.z + 2.4); door.rotation.y = 0; root.add(door);
+  L.exitPoint = new THREE.Vector3(T2.x, T2.y + 0.6, T2.z + 2.1);
+  L.exitAlways = true;
+  L.exitGlow = new THREE.MeshBasicMaterial();
+  L.exitMaxOpacity = 0;
+  // you fall in from the level 5 pit and land in the balls
+  L.start = new THREE.Vector3(-3, 0, -8);
+  L.startYaw = 0;
+  L.startDrop = 6.5;
+  L.intro = []; L.exitText = []; L.hudText = ''; L.noMusic = true;
+  L.wrap = () => {};
+  L.placeMonsterFar = () => {};
+  L.clampMonster = (p) => p;
+  // far-off children laughing now and then, though there's nobody here
+  let laughIn = 6;
+  const _sp = new THREE.Vector3();
+  L.update = (dt) => {
+    // on the slide you actually slide: a push down the slope while you're sitting on it
+    camera.getWorldPosition(_sp);
+    if (Math.abs(_sp.x) <= 2.5 && _sp.z <= 7 && _sp.z >= -4) {
+      const foot = _sp.y - T.bodyDrop - T.bodyRadius, sh = slideHeightAt(_sp.z);
+      if (foot - sh < 0.3 && foot - sh > -0.5) velocity.z = Math.max(-9, velocity.z - 45 * dt);   // strong enough to beat the ground friction
+    }
+    laughIn -= dt;
+    if (laughIn <= 0) {
+      laughIn = 7 + Math.random() * 10;
+      const a = Math.random() * Math.PI * 2;
+      camera.getWorldPosition(_lp);
+      sfx.laugh(_lp.clone().add(new THREE.Vector3(Math.cos(a) * 14, 1.5, Math.sin(a) * 14)), 0.18, 330);
+    }
+  };
+  L.env = () => {
+    scene.background = new THREE.Color(0xdfe8ee);
+    scene.fog = new THREE.Fog(0xe6eef2, 30, 90);
+    hemi.color.set(0xffffff); hemi.groundColor.set(0xb9c6cf);
+    L.hemiBase = 1.55;
+    sun.color.set(0xffffff); sun.intensity = 1.1; sun.castShadow = false;
+    L.sunOffset = [4, 20, 6];
+    renderer.toneMapping = THREE.NoToneMapping;
+  };
   L.next = 'end';
   buildRoot = scene;
   return L;
@@ -2197,9 +2415,10 @@ function collideSphere(center, r, outCorr, outNormal) {
   }
   if (groundAt) { // smooth heightfield floor (level 4's hill)
     const e = 0.15, h = groundAt(center.x, center.z);
-    if (center.y - r < h + 0.05) {
-      _gn.set(groundAt(center.x - e, center.z) - groundAt(center.x + e, center.z), 2 * e,
-        groundAt(center.x, center.z - e) - groundAt(center.x, center.z + e)).normalize();
+    if (center.y - r < h + 0.05 && center.y > h - 0.7) {     // (not if you're well underneath it, e.g. under a slide)
+      const g = (x, z) => { const v = groundAt(x, z); return v < h - 2 ? h : v; };   // edges of a slide: treat as flat
+      _gn.set(g(center.x - e, center.z) - g(center.x + e, center.z), 2 * e,
+        g(center.x, center.z - e) - g(center.x, center.z + e)).normalize();
       const pen = (h - center.y) * _gn.y + r;
       if (pen > 0) { outCorr.addScaledVector(_gn, pen); hit = true; }
     }
@@ -2714,7 +2933,7 @@ function loadLevel(name, withSeed) {
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
-  L = name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  L = name === 'playplace' ? buildPlayLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   groundAt = L.groundAt || null;
   L.env();
@@ -2731,7 +2950,8 @@ function resetGame() {
   found = 0;
   for (const m of L.memories) { m.taken = false; m.group.visible = true; m.group.position.copy(m.base); }
   rig.position.set(L.start.x, L.start.y + 0.2, L.start.z);
-  if (skyDrop) { skyDrop = false; rig.position.y += 40; }   // caught on level 4: you fall back into level 1 from the sky
+  if (skyDrop) { skyDrop = false; rig.position.y += 40; }
+  if (L.startDrop) rig.position.y += L.startDrop;            // level 6: you drop into the ball pit   // caught on level 4: you fall back into level 1 from the sky
   yaw = L.startYaw;
   rig.rotation.set(0, L.startYaw, 0);
   velocity.set(0, 0, 0); velHist.length = 0;
@@ -2994,7 +3214,7 @@ function peerOptions() {
 // Other players look like a little furry monkey with no legs and thick arms (Darren, 2026-12-19): happy on level 1, sadder on every level after.
 // The figure is sized for the push-yourself-along movement: eyes about 0.52 m off the ground (where the game
 // already holds your head), no legs, thick long arms reaching to wherever that player's real hands are.
-const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3 };
+const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3, playplace: 3 };
 const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
   g.clearRect(0, 0, s, s);
   // tan face: two eye patches joined over a big muzzle
@@ -3368,7 +3588,7 @@ class Net {
 
 // ---------------------------------------------------------------- startup
 const params = new URLSearchParams(location.search);
-loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field' }[params.get('level')] || 'neighbourhood');
+loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'playplace' }[params.get('level')] || 'neighbourhood');
 rig.position.set(L.start.x, L.start.y, L.start.z);
 rig.rotation.y = L.startYaw;
 renderer.setAnimationLoop(loop);
