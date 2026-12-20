@@ -1220,25 +1220,10 @@ function buildPlainLevel() {
   ground.receiveShadow = true;
   root.add(ground);
 
-  // Darren's hidden staircase (2026-12-20) runs up the east wall (x = HALF) to a black doorway into a dark room with
-  // a big black pit in it. Stair numbers: 30 steps of 0.3 m up, 0.55 m deep, 2.4 m wide, then a 3.2 m landing.
-  const ST_RISE = 0.3, ST_RUN = 0.55, ST_N = 30, ST_W = 2.4, ST_Z0 = -40, ST_BASE = -0.6;
-  const ST_TOP = ST_BASE + 0.6 + ST_N * ST_RISE;                 // ~9 m up: the landing and the doorway sill
-  const ST_Z1 = ST_Z0 + ST_N * ST_RUN, DOOR_ZC = ST_Z1 + 1.6, DOOR_HW = 1.2, DOOR_H = 3.2;
   // the four walls and the roof: flat, unlit baby blue, so you can't tell where the sky ends
   const blue = new THREE.MeshBasicMaterial({ color: PLAIN_BLUE, fog: false });
   for (let k = 0; k < 4; k++) {
-    let wg = new THREE.PlaneGeometry(HALF * 2, PW_H + 2);
-    if (k === 3) {        // the east wall gets a doorway cut through it at the top of the stairs
-      const hh = (PW_H + 2) / 2, cy = PW_H / 2 - 1;
-      const sh = new THREE.Shape(); sh.moveTo(-HALF, -hh); sh.lineTo(HALF, -hh); sh.lineTo(HALF, hh); sh.lineTo(-HALF, hh); sh.closePath();
-      const hole = new THREE.Path();
-      hole.moveTo(DOOR_ZC - DOOR_HW, ST_TOP - cy); hole.lineTo(DOOR_ZC - DOOR_HW, ST_TOP + DOOR_H - cy);
-      hole.lineTo(DOOR_ZC + DOOR_HW, ST_TOP + DOOR_H - cy); hole.lineTo(DOOR_ZC + DOOR_HW, ST_TOP - cy); hole.closePath();
-      sh.holes.push(hole);
-      wg = new THREE.ShapeGeometry(sh);
-    }
-    const w = new THREE.Mesh(wg, blue);
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, PW_H + 2), blue);
     const ang = k * Math.PI / 2;
     w.position.set(Math.sin(ang) * -HALF, PW_H / 2 - 1, Math.cos(ang) * -HALF);
     w.rotation.y = ang;
@@ -1255,7 +1240,6 @@ function buildPlainLevel() {
       const w = 20 + rand() * 12, h = w / cloudAspect[n];
       const along = (j - 1.5) * 42 + (rand() - 0.5) * 14;              // spread along the wall
       const y = 16 + rand() * 9 + ((j + k) % 2) * 3;
-      if (k === 3 && Math.abs(along - DOOR_ZC) < w / 2 + 3 && y - h / 2 < ST_TOP + DOOR_H + 2) continue;   // keep the doorway clear
       const c = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
         new THREE.MeshBasicMaterial({ map: cloudTex[n], transparent: true, depthWrite: false, fog: false }));
       const inX = -Math.sin(ang), inZ = -Math.cos(ang);                // wall position direction
@@ -1275,68 +1259,7 @@ function buildPlainLevel() {
   colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, -2, -HALF - T2), new THREE.Vector3(HALF + T2, PW_H, -HALF)));
   colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, -2, HALF), new THREE.Vector3(HALF + T2, PW_H, HALF + T2)));
   colliders.push(new THREE.Box3(new THREE.Vector3(-HALF - T2, -2, -HALF), new THREE.Vector3(-HALF, PW_H, HALF)));
-  // east wall, with the doorway left open
-  colliders.push(new THREE.Box3(new THREE.Vector3(HALF, -2, -HALF), new THREE.Vector3(HALF + T2, PW_H, DOOR_ZC - DOOR_HW)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(HALF, -2, DOOR_ZC + DOOR_HW), new THREE.Vector3(HALF + T2, PW_H, HALF)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(HALF, -2, DOOR_ZC - DOOR_HW), new THREE.Vector3(HALF + T2, ST_TOP, DOOR_ZC + DOOR_HW)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(HALF, ST_TOP + DOOR_H, DOOR_ZC - DOOR_HW), new THREE.Vector3(HALF + T2, PW_H, DOOR_ZC + DOOR_HW)));
-
-  // ---- the hidden staircase (Darren): exactly the wall's colour. Looking straight at the wall it vanishes into it;
-  // only from an angle do its faces shade differently and give it away. The colour is the wall material's own colour
-  // object, so it turns red with the walls when the monster gets angry.
-  const stairMat = new THREE.ShaderMaterial({
-    uniforms: { col: { value: blue.color }, wallN: { value: new THREE.Vector2(-1, 0) } },
-    vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform vec3 col; uniform vec2 wallN; varying vec3 vN; varying vec3 vW;
-      void main(){
-        vec3 v = cameraPosition - vW; vec2 vh = normalize(v.xz + 1e-5);
-        float a = 1.0 - abs(dot(vh, wallN));            // 0 looking straight at the wall, 1 looking along it
-        a = smoothstep(0.08, 0.6, a);
-        vec3 n = normalize(vN);
-        float shade = n.y > 0.5 ? 0.12 : (abs(n.z) > 0.5 ? 0.3 : (n.y < -0.5 ? 0.2 : 0.0));   // treads, risers, undersides, sides
-        gl_FragColor = vec4(col * (1.0 - a * shade), 1.0);
-        #include <colorspace_fragment>
-      }`,
-  });
-  for (let i = 0; i <= ST_N; i++) {
-    const z0 = ST_Z0 + i * ST_RUN, z1 = i < ST_N ? z0 + ST_RUN : DOOR_ZC + DOOR_HW + 0.4;   // last block = the landing
-    const yTop = i < ST_N ? ST_BASE + 0.6 + (i + 1) * ST_RISE : ST_TOP;
-    const box = new THREE.Mesh(new THREE.BoxGeometry(ST_W, yTop - ST_BASE, z1 - z0), stairMat);
-    box.position.set(HALF - ST_W / 2, (yTop + ST_BASE) / 2, (z0 + z1) / 2);
-    root.add(box);
-    colliders.push(new THREE.Box3(new THREE.Vector3(HALF - ST_W, ST_BASE, z0), new THREE.Vector3(HALF, yTop, z1)));
-  }
-
-  // ---- the room through the doorway: a near-black, empty room (so the doorway reads as black from outside) behind the wall with a big black pit in its floor.
-  // Fall in and you land in level 5 (my guess; the same as the door that rises in the middle).
-  const RX0 = HALF + T2, RX1 = HALF + 20, RZ0 = DOOR_ZC - 9, RZ1 = DOOR_ZC + 9, RH = 6;
-  const PX0 = RX0 + 5, PX1 = RX1 - 3, PZ0 = DOOR_ZC - 5.5, PZ1 = DOOR_ZC + 5.5;
-  const roomMat = new THREE.MeshBasicMaterial({ color: 0x0b0b0c, fog: false, side: THREE.DoubleSide });
-  const floorMat = new THREE.MeshBasicMaterial({ color: 0x232325, fog: false });
-  const pitMat = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false, side: THREE.BackSide });
-  const roomBox = (x0, y0, z0, x1, y1, z1, mat, solid = true) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat);
-    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); root.add(m);
-    if (solid) colliders.push(new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)));
-  };
-  // a short sill through the wall's thickness, then the floor round the pit
-  roomBox(HALF - 0.01, ST_TOP - 0.4, DOOR_ZC - DOOR_HW, RX0, ST_TOP, DOOR_ZC + DOOR_HW, floorMat);
-  roomBox(RX0, ST_TOP - 0.4, RZ0, PX0, ST_TOP, RZ1, floorMat);
-  roomBox(PX1, ST_TOP - 0.4, RZ0, RX1, ST_TOP, RZ1, floorMat);
-  roomBox(PX0, ST_TOP - 0.4, RZ0, PX1, ST_TOP, PZ0, floorMat);
-  roomBox(PX0, ST_TOP - 0.4, PZ1, PX1, ST_TOP, RZ1, floorMat);
-  // walls and ceiling (the west side is the plain's wall; its back is dark grey too)
-  roomBox(RX1, ST_TOP - 0.4, RZ0, RX1 + 0.4, ST_TOP + RH, RZ1, roomMat);
-  roomBox(RX0, ST_TOP - 0.4, RZ0 - 0.4, RX1 + 0.4, ST_TOP + RH, RZ0, roomMat);
-  roomBox(RX0, ST_TOP - 0.4, RZ1, RX1 + 0.4, ST_TOP + RH, RZ1 + 0.4, roomMat);
-  roomBox(RX0, ST_TOP + RH, RZ0 - 0.4, RX1 + 0.4, ST_TOP + RH + 0.4, RZ1 + 0.4, roomMat);
-  for (const [z0, z1] of [[RZ0, DOOR_ZC - DOOR_HW], [DOOR_ZC + DOOR_HW, RZ1]]) roomBox(HALF + 0.02, ST_TOP - 0.4, z0, RX0, ST_TOP + RH, z1, roomMat, false);
-  roomBox(HALF + 0.02, ST_TOP + DOOR_H, DOOR_ZC - DOOR_HW, RX0, ST_TOP + RH, DOOR_ZC + DOOR_HW, roomMat, false);
-  // the pit: a deep shaft of pure black
-  roomBox(PX0, ST_TOP - 60, PZ0, PX1, ST_TOP - 0.02, PZ1, pitMat, false);
-  // behind the wall there's no grass: the ground there is "nothing", so the room floor and the pit work
-  L.groundAt = (x, z) => (x > HALF ? -1000 : plainHeight(x, z));
-  L.pitRoom = { x: (PX0 + PX1) / 2, z: DOOR_ZC, y: ST_TOP, door: new THREE.Vector3(HALF, ST_TOP, DOOR_ZC), stairBottom: new THREE.Vector3(HALF - ST_W / 2, 0, ST_Z0) };
+  colliders.push(new THREE.Box3(new THREE.Vector3(HALF, -2, -HALF), new THREE.Vector3(HALF + T2, PW_H, HALF)));
   colliders.push(new THREE.Box3(new THREE.Vector3(-HALF, PW_H, -HALF), new THREE.Vector3(HALF, PW_H + 1, HALF)));
 
   // Darren's PNGs scattered about (2026-12-19): a few white houses with red roofs and a few street lamps, cut out
@@ -1589,16 +1512,7 @@ function buildPlainLevel() {
     if (st < 2 || state !== 'playing') return 0;
     return clamp(1.1 - watcher.dist / 22, 0.2, 1);
   };
-  const _pitH = new THREE.Vector3();
   L.update = (dt) => {
-    // fell into the pit room's pit: down into black, then level 5
-    camera.getWorldPosition(_pitH);
-    if (state === 'playing' && _pitH.x > PX0 - 0.5 && _pitH.y < ST_TOP - 6) {
-      const prev = L.stepExit;
-      L.stepExit = (t) => { fade.material.color.set(0x000000); if (prev) prev(t); };
-      L.exitFadeAt = 0;
-      finishLevel();
-    }
     const st = L.stage(), lt = levelTime, as = angerSince();
     // someone else in the level made it angry: it's angry at everyone here
     if (angryAt < 0 && net) for (const r of net.remotes.values()) if (r.here && r.ag) anger();
@@ -2375,6 +2289,77 @@ function buildHillLevel() {
   });
   root.add(cores, cards);
   colliders.push(new THREE.Box3(new THREE.Vector3(TX - 0.8, ty - 1, TZ - 0.8), new THREE.Vector3(TX + 0.8, ty + 4.4, TZ + 0.8)));
+  // ---- Darren's hidden staircase (2026-12-20): it climbs off the top of the hill into the sky and is painted the
+  // exact colour of the sky behind it, so looking straight at it you see nothing. Only from an angle do its steps
+  // shade differently and give it away. At the top: a black doorway hanging in the sky, into a near-black room
+  // (also sky-coloured outside) with a big black pit in its floor. Fall in and it all goes black (-> ending for now).
+  const ST_RISE = 0.3, ST_RUN = 0.55, ST_N = 30, ST_W = 2.4, ST_Z0 = -50;
+  const ST_BASE = hillHeight(0, ST_Z0) - 0.4;
+  const ST_TOP = ST_BASE + 0.4 + ST_N * ST_RISE;
+  const ST_Z1 = ST_Z0 - ST_N * ST_RUN;                  // the stairs climb away from where you start (towards -z)
+  const FRONT_Z = ST_Z1 - 3, DOOR_HW = 1.2, DOOR_H = 3.2, WT = 0.4;
+  const RX = 9, RD = 18, RH = 6;                        // room half-width, depth, height
+  const BACK_Z = FRONT_Z - WT - RD;
+  const PX = 5.5, PZ0 = FRONT_Z - WT - 5, PZ1 = BACK_Z + 3;
+  const skyLook = (facing) => new THREE.ShaderMaterial({
+    uniforms: { faceN: { value: facing } },
+    vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    // the same sky colour the dome shows in this direction, darkened per face only when seen from an angle
+    fragmentShader: `uniform vec2 faceN; varying vec3 vN; varying vec3 vW;
+      void main(){
+        vec3 d = normalize(vW - cameraPosition);
+        float h = clamp(d.y, 0.0, 1.0);
+        vec3 sky = mix(vec3(0.78,0.86,0.95), vec3(0.42,0.6,0.86), pow(h, 0.6));
+        vec2 vh = normalize(-d.xz + 1e-5);
+        float a = smoothstep(0.08, 0.6, 1.0 - abs(dot(vh, faceN)));
+        vec3 n = normalize(vN);
+        float shade = n.y > 0.5 ? 0.12 : (n.y < -0.5 ? 0.2 : (abs(dot(n.xz, faceN)) > 0.5 ? 0.28 : 0.18));
+        gl_FragColor = vec4(sky * (1.0 - a * shade), 1.0);
+      }`,
+  });
+  const stairMat = skyLook(new THREE.Vector2(0, 1));
+  for (let i = 0; i <= ST_N; i++) {
+    const za = ST_Z0 - i * ST_RUN, zb = i < ST_N ? za - ST_RUN : FRONT_Z;          // last block = the landing
+    const yTop = i < ST_N ? ST_BASE + 0.4 + (i + 1) * ST_RISE : ST_TOP;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(ST_W, yTop - ST_BASE, za - zb), stairMat);
+    box.position.set(0, (yTop + ST_BASE) / 2, (za + zb) / 2);
+    root.add(box);
+    colliders.push(new THREE.Box3(new THREE.Vector3(-ST_W / 2, ST_BASE, zb), new THREE.Vector3(ST_W / 2, yTop, za)));
+  }
+  // the room: each wall piece is sky-coloured outside and near-black on its inside face
+  const dark = new THREE.MeshBasicMaterial({ color: 0x0b0b0c, fog: false });
+  const floorDark = new THREE.MeshBasicMaterial({ color: 0x232325, fog: false });
+  const roomSky = skyLook(new THREE.Vector2(0, 1));
+  const piece = (x0, y0, z0, x1, y1, z1, inside, inMat = dark, solid = true) => {   // inside: box face index (+x,-x,+y,-y,+z,-z)
+    const mats = [roomSky, roomSky, roomSky, roomSky, roomSky, roomSky]; for (const f of [].concat(inside)) mats[f] = inMat;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mats);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); root.add(m);
+    if (solid) colliders.push(new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)));
+  };
+  const FZ = FRONT_Z, IZ = FRONT_Z - WT, Y0 = ST_TOP - WT, Y1 = ST_TOP + RH;
+  // front wall with the doorway (inside face is -z)
+  piece(-RX - WT, Y0, IZ, -DOOR_HW, Y1 + WT, FZ, 5);
+  piece(DOOR_HW, Y0, IZ, RX + WT, Y1 + WT, FZ, 5);
+  piece(-DOOR_HW, ST_TOP + DOOR_H, IZ, DOOR_HW, Y1 + WT, FZ, 5);
+  piece(-DOOR_HW, Y0, IZ, DOOR_HW, ST_TOP, FZ, 2, floorDark);                 // the sill
+  piece(-RX - WT, Y0, BACK_Z - WT, RX + WT, Y1 + WT, BACK_Z, 4);             // back wall
+  piece(-RX - WT, Y0, BACK_Z, -RX, Y1, IZ, 0);                               // side walls
+  piece(RX, Y0, BACK_Z, RX + WT, Y1, IZ, 1);
+  piece(-RX, Y1, BACK_Z, RX, Y1 + WT, IZ, 3);                                // ceiling
+  // floor round the pit (dark on every face but the underside, so the pit's rim is dark too)
+  const FL = [0, 1, 2, 4, 5];
+  piece(-RX, Y0, PZ0, RX, ST_TOP, IZ, FL, floorDark);
+  piece(-RX, Y0, BACK_Z, RX, ST_TOP, PZ1, FL, floorDark);
+  piece(-RX, Y0, PZ1, -PX, ST_TOP, PZ0, FL, floorDark);
+  piece(PX, Y0, PZ1, RX, ST_TOP, PZ0, FL, floorDark);
+  // the pit: a black shaft, sky-coloured outside where it hangs under the room
+  const shaftGeo = new THREE.BoxGeometry(PX * 2, 14, PZ0 - PZ1);
+  const noTop = new THREE.MeshBasicMaterial({ visible: false });       // the shaft is open at the top
+  for (const mat of [new THREE.MeshBasicMaterial({ color: 0x000000, fog: false, side: THREE.BackSide }), [roomSky, roomSky, noTop, roomSky, roomSky, roomSky]]) {
+    const m = new THREE.Mesh(shaftGeo, mat); m.position.set(0, ST_TOP - 7.02, (PZ0 + PZ1) / 2); root.add(m);
+  }
+  L.pitRoom = { y: ST_TOP, door: new THREE.Vector3(0, ST_TOP, FRONT_Z), pit: new THREE.Vector3(0, ST_TOP, (PZ0 + PZ1) / 2), stairBottom: new THREE.Vector3(0, ST_BASE, ST_Z0) };
+  const inPit = (p) => Math.abs(p.x) < PX && p.z < PZ0 && p.z > PZ1 && p.y < ST_TOP - 5;
   // touching the tree is the way on (my guess): for now it leads to the ending
   L.exitPoint = new THREE.Vector3(TX, ty + 0.5, TZ);   // (checked in L.update: the trunk is thick now)
   L.exitAlways = false;
@@ -2398,6 +2383,12 @@ function buildHillLevel() {
     smile.rotateZ(Math.sin(time * 0.4) * 0.06);      // it rocks very slightly, like it's humming
     stepMimic(dt);
     camera.getWorldPosition(_hc);
+    if (state === 'playing' && inPit(_hc)) {        // fell into the pit: black, then on
+      L.stepExit = (t) => { fade.material.color.set(0x000000); };
+      L.exitFadeAt = 0; L.exitHold = 3.2;
+      finishLevel();
+      return;
+    }
     if (state !== 'playing') return;
     let at = Math.hypot(_hc.x - TX, _hc.z - TZ) < 1.35 && _hc.y < ty + 4;
     for (const h of hands) if (h.has && handWorld(h, _hp7).y < ty + 4 && Math.hypot(_hp7.x - TX, _hp7.z - TZ) < 1.05) at = true;
