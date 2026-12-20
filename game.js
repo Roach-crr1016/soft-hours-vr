@@ -2548,14 +2548,17 @@ function buildHillLevel() {
 // balloons drift after you at head height. Get right up to the cake and the candles blow out one by one. Blackout:
 // only the balloons' faces are left, they pop one by one in the dark, something laughs, and it's over (-> the end).
 function mergeGeos(parts) {          // [geometry, matrix] pairs -> one non-indexed geometry (positions + normals)
-  const pos = [], nrm = [];
+  const pos = [], nrm = [], uv = [];
+  const withUv = parts.every(([g0]) => g0.attributes.uv);   // keep UVs when every part has them
   for (const [g0, m] of parts) {
     const g = (g0.index ? g0.toNonIndexed() : g0.clone()).applyMatrix4(m);
     pos.push(...g.attributes.position.array); nrm.push(...g.attributes.normal.array);
+    if (withUv) uv.push(...g.attributes.uv.array);
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  if (withUv) out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return out;
 }
 function buildPartyLevel() {
@@ -2635,22 +2638,74 @@ function buildPartyLevel() {
     }
   }
   root.add(flags);
-  // the folding chairs: one merged geometry, instanced; rows facing the stage with an aisle up the middle
-  const chairGeo = (() => {
-    const M = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
-    const parts = [[new THREE.BoxGeometry(0.46, 0.04, 0.44), M(0, 0.46, 0)], [new THREE.BoxGeometry(0.46, 0.36, 0.03), M(0, 0.78, 0.22)]];
-    for (const [x, z] of [[-0.2, -0.19], [0.2, -0.19], [-0.2, 0.21], [0.2, 0.21]]) parts.push([new THREE.BoxGeometry(0.03, 0.46, 0.03), M(x, 0.23, z)]);
-    for (const x of [-0.2, 0.2]) parts.push([new THREE.BoxGeometry(0.03, 0.5, 0.03), M(x, 0.72, 0.21)]);
-    return mergeGeos(parts);
+  // the folding chairs (Darren 2026-12-20: more real, with texture): steel-tube frame + worn wooden seat and
+  // curved backrest, as two instanced meshes (frame and wood) that share each chair's matrix. Sitter faces -z.
+  const steelTex = canvasTex(128, (g, sz) => {          // brushed steel: fine streaks, scuffs and rust specks
+    g.fillStyle = '#9a9ca2'; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 260; i++) { const v = 130 + Math.random() * 70 | 0; g.fillStyle = `rgba(${v},${v},${v + 6},0.35)`; g.fillRect(0, Math.random() * sz, sz, 1); }
+    for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(40,38,40,${Math.random() * 0.4})`; g.fillRect(Math.random() * sz, Math.random() * sz, 1 + Math.random() * 6, 1); }
+    for (let i = 0; i < 25; i++) { g.fillStyle = `rgba(120,60,30,${0.2 + Math.random() * 0.3})`; g.beginPath(); g.arc(Math.random() * sz, Math.random() * sz, Math.random() * 2.5, 0, 7); g.fill(); }
+  });
+  const woodTex = canvasTex(256, (g, sz) => {           // varnished plywood, grain running front to back, worn edges
+    g.fillStyle = '#8a5a34'; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 90; i++) {
+      const x0 = Math.random() * sz, w = 1 + Math.random() * 4, d = Math.random() < 0.5 ? 0 : 1;
+      g.strokeStyle = d ? `rgba(60,32,14,${0.15 + Math.random() * 0.3})` : `rgba(190,130,80,${0.1 + Math.random() * 0.2})`;
+      g.lineWidth = w; g.beginPath(); g.moveTo(x0, 0);
+      for (let y = 0; y <= sz; y += 16) g.lineTo(x0 + Math.sin(y * 0.03 + i) * 3 + Math.sin(y * 0.11 + i * 2) * 1.5, y);
+      g.stroke();
+    }
+    for (let k = 0; k < 3; k++) { const x = Math.random() * sz, y = Math.random() * sz; g.strokeStyle = 'rgba(55,28,12,0.45)'; g.lineWidth = 2;
+      for (let r = 3; r < 16; r += 4) { g.beginPath(); g.ellipse(x, y, r * 0.6, r * 1.6, 0, 0, 7); g.stroke(); } }
+    const e = g.createLinearGradient(0, 0, sz, 0); e.addColorStop(0, 'rgba(230,200,160,0.35)'); e.addColorStop(0.08, 'rgba(0,0,0,0)'); e.addColorStop(0.92, 'rgba(0,0,0,0)'); e.addColorStop(1, 'rgba(230,200,160,0.35)');
+    g.fillStyle = e; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 40; i++) { g.strokeStyle = `rgba(250,225,190,${Math.random() * 0.3})`; g.lineWidth = 1; const x = Math.random() * sz, y = Math.random() * sz; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 30, y + (Math.random() - 0.5) * 8); g.stroke(); }
+  }, false);
+  const { frameGeo, woodGeo } = (() => {
+    const up = new THREE.Vector3(0, 1, 0);
+    const tube = (a, b, r = 0.011) => {                 // steel tube from a to b
+      const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+      const m = new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(up, d.normalize()), new THREE.Vector3(1, 1, 1));
+      return [new THREE.CylinderGeometry(r, r, len, 10, 1, true), m];
+    };
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const f = [];
+    for (const sx of [-1, 1]) {
+      const x = sx * 0.215;
+      f.push(tube(V(x, 0, -0.23), V(x, 0.45, -0.19)));                          // front leg up to the seat
+      f.push(tube(V(x, 0, 0.27), V(x, 0.45, 0.2)));                             // back leg, splayed behind
+      f.push(tube(V(x, 0.45, 0.2), V(x, 0.88, 0.26)));                          // upright carrying the backrest, leaning back
+      f.push(tube(V(x, 0.44, -0.2), V(x, 0.44, 0.2), 0.013));                   // seat side rail
+      f.push([new THREE.CylinderGeometry(0.016, 0.016, 0.02, 10), new THREE.Matrix4().makeTranslation(x, 0.01, -0.23)]);  // rubber feet
+      f.push([new THREE.CylinderGeometry(0.016, 0.016, 0.02, 10), new THREE.Matrix4().makeTranslation(x, 0.01, 0.27)]);
+      f.push([new THREE.SphereGeometry(0.012, 8, 6), new THREE.Matrix4().makeTranslation(x, 0.88, 0.26)]);           // tube end caps
+    }
+    f.push(tube(V(-0.215, 0.1, -0.22), V(0.215, 0.1, -0.22), 0.009));            // footrest bar
+    f.push(tube(V(-0.215, 0.12, 0.25), V(0.215, 0.12, 0.25), 0.009));            // back cross bar
+    f.push(tube(V(-0.215, 0.44, -0.2), V(0.215, 0.44, -0.2), 0.011));            // seat front rail
+    // seat: rounded-corner plywood board; backrest: a curved slat
+    const sh = new THREE.Shape(), w = 0.46, d = 0.44, rr = 0.05;
+    sh.moveTo(-w / 2 + rr, -d / 2); sh.lineTo(w / 2 - rr, -d / 2); sh.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + rr); sh.lineTo(w / 2, d / 2 - rr);
+    sh.quadraticCurveTo(w / 2, d / 2, w / 2 - rr, d / 2); sh.lineTo(-w / 2 + rr, d / 2); sh.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - rr); sh.lineTo(-w / 2, -d / 2 + rr); sh.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + rr, -d / 2);
+    const seat = new THREE.ExtrudeGeometry(sh, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 2, curveSegments: 4 });
+    { const uv = seat.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / w + 0.5, uv.getY(i) / d + 0.5); }
+    const back = new THREE.BoxGeometry(0.47, 0.17, 0.018, 12, 1, 1);
+    { const p = back.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) + x * x * 0.45); } back.computeVertexNormals(); }
+    const wood = [
+      [seat, new THREE.Matrix4().makeRotationX(-Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, 0.455, 0))],
+      [back, new THREE.Matrix4().makeRotationX(-0.14).premultiply(new THREE.Matrix4().makeTranslation(0, 0.77, 0.235))],
+    ];
+    return { frameGeo: mergeGeos(f), woodGeo: mergeGeos(wood) };
   })();
   const chairPos = [];
   for (let r = 0; r < 6; r++) for (const x of [-5.5, -3.8, -2.1, 2.1, 3.8, 5.5]) chairPos.push(new THREE.Vector3(x + (rand() - 0.5) * 0.3, 0, -6 - r * 2.4 + (rand() - 0.5) * 0.3));
-  const chairs = new THREE.InstancedMesh(chairGeo, new THREE.MeshLambertMaterial({ color: 0x8c7480 }), chairPos.length);
+  const chairs = new THREE.InstancedMesh(frameGeo, new THREE.MeshPhongMaterial({ map: steelTex, color: 0xc8c8cc, specular: 0x9a9aa0, shininess: 70 }), chairPos.length);
+  const chairWood = new THREE.InstancedMesh(woodGeo, new THREE.MeshPhongMaterial({ map: woodTex, specular: 0x3a2a1c, shininess: 30 }), chairPos.length);
   const chairYaw = chairPos.map(() => (rand() - 0.5) * 0.12);
   const _cm = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _yAx = new THREE.Vector3(0, 1, 0);
-  const setChair = (i) => chairs.setMatrixAt(i, _cm.compose(chairPos[i], _cq.setFromAxisAngle(_yAx, chairYaw[i]), _one));
+  const setChair = (i) => { _cm.compose(chairPos[i], _cq.setFromAxisAngle(_yAx, chairYaw[i]), _one); chairs.setMatrixAt(i, _cm); chairWood.setMatrixAt(i, _cm); };
   chairPos.forEach((p, i) => { setChair(i); colliders.push(new THREE.Box3(new THREE.Vector3(p.x - 0.25, 0, p.z - 0.25), new THREE.Vector3(p.x + 0.25, 0.48, p.z + 0.25))); });
-  root.add(chairs);
+  root.add(chairs, chairWood);
   // the cake: three pink tiers with cream piping and 8 candles
   const CAKE = new THREE.Vector3(0, 0.35, Z1 + 3.5);
   const cake = new THREE.Group(); cake.position.copy(CAKE); root.add(cake);
@@ -2763,7 +2818,7 @@ function buildPartyLevel() {
         if (Math.abs(((chairYaw[i] - want + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 0.05) { chairYaw[i] = want; setChair(i); changed = true; turnedNow = i; }
       }
       if (changed) {
-        chairs.instanceMatrix.needsUpdate = true;
+        chairs.instanceMatrix.needsUpdate = true; chairWood.instanceMatrix.needsUpdate = true;
         if (lt8 > nextCreak) { nextCreak = lt8 + 1.5 + Math.random() * 2; sfx.creak(chairPos[turnedNow].clone().setY(0.4)); }
       }
     }
