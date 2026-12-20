@@ -2966,6 +2966,191 @@ function buildPartyLevel() {
     L.sunOffset = [0, 30, 5];
     renderer.toneMapping = THREE.NoToneMapping;
   };
+  L.next = 'nursery';          // the cake's blackout leads to level 9
+  buildRoot = scene;
+  return L;
+}
+
+// ================================================================ level 9: the nursery
+// Darren 2026-12-20 ("make a level that's like this", his picture): a tall, hushed playroom. Walls and ceiling painted
+// blue-grey with soft white clouds, a white balcony round the back and one side, a thick round white pillar, arched
+// doorways trimmed with rainbows, soft curving white-and-blue pinstriped walls in front, a green floor scattered with
+// shiny coloured balls and a wooden toy rainbow, all under the grainy TV look. "come upstairs" types itself; a slow
+// music box plays Twinkle Twinkle (public domain) from the upstairs doorway, which is lit and is the way out. Climb the
+// stacked toy blocks (or the walls) to the balcony. The balls roll when you touch them, and creep towards you when you
+// aren't looking.
+function buildNurseryLevel() {
+  const root = new THREE.Group();
+  buildRoot = root;
+  const L = { name: 'nursery', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
+  const X0 = -7, X1 = 7, Z0 = 4, Z1 = -22, H = 9, BY = 4.2;   // room box; balcony floor height
+  L.groundAt = () => 0;
+  const box = (x0, y0, z0, x1, y1, z1) => colliders.push(new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)));
+  // painted cloud wall: blue-grey wash with soft white cartoon clouds
+  const cloudPaint = canvasTex(512, (g, sz) => {
+    const gr = g.createLinearGradient(0, 0, 0, sz); gr.addColorStop(0, '#7f98ab'); gr.addColorStop(1, '#93aabb');
+    g.fillStyle = gr; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 3000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '40,60,80'},${Math.random() * 0.05})`; g.fillRect(Math.random() * sz, Math.random() * sz, 3, 3); }
+    const cloud = (x, y, s) => {
+      g.fillStyle = 'rgba(236,242,246,0.92)';
+      g.beginPath(); g.ellipse(x, y, 46 * s, 16 * s, 0, 0, 7); g.fill();
+      for (const [dx, dy, r] of [[-22, -8, 16], [0, -16, 22], [22, -8, 15]]) { g.beginPath(); g.arc(x + dx * s, y + dy * s, r * s, 0, 7); g.fill(); }
+    };
+    for (const [x, y, s] of [[90, 80, 1.1], [330, 150, 0.8], [200, 300, 1.3], [430, 380, 0.9], [70, 450, 0.7], [470, 40, 0.6]]) cloud(x, y, s);
+  });
+  const cloudMat = (w, h) => { const t = cloudPaint.clone(); t.needsUpdate = true; t.repeat.set(w / 6, h / 6); return new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide }); };
+  const white = new THREE.MeshLambertMaterial({ color: 0xe9eff3 });
+  const plane = (w, h, mat, x, y, z, rx, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); root.add(m); return m; };
+  const W = X1 - X0, D = Z0 - Z1;
+  plane(W, H, cloudMat(W, H), 0, H / 2, Z1, 0, 0);                         // back
+  plane(W, H, cloudMat(W, H), 0, H / 2, Z0, 0, Math.PI);                   // front
+  plane(D, H, cloudMat(D, H), X0, H / 2, (Z0 + Z1) / 2, 0, Math.PI / 2);   // left
+  plane(D, H, cloudMat(D, H), X1, H / 2, (Z0 + Z1) / 2, 0, -Math.PI / 2);  // right
+  { const m = cloudMat(W, D); m.emissive = new THREE.Color(0xffffff); m.emissiveMap = m.map; m.emissiveIntensity = 0.45;
+    plane(W, D, m, 0, H, (Z0 + Z1) / 2, Math.PI / 2, 0); }                 // painted sky ceiling (lit a little so it isn't murky)
+  // soft green floor
+  const greenTex = canvasTex(256, (g, sz) => { g.fillStyle = '#6fae8c'; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,40,20'},${Math.random() * 0.06})`; g.fillRect(Math.random() * sz, Math.random() * sz, 2, 2); } });
+  greenTex.repeat.set(W / 3, D / 3);
+  plane(W, D, new THREE.MeshLambertMaterial({ map: greenTex }), 0, 0, (Z0 + Z1) / 2, -Math.PI / 2, 0);
+  const T2 = 0.5;
+  box(X0 - T2, -1, Z1 - T2, X0, H + 1, Z0 + T2); box(X1, -1, Z1 - T2, X1 + T2, H + 1, Z0 + T2);
+  box(X0, -1, Z1 - T2, X1, H + 1, Z1); box(X0, -1, Z0, X1, H + 1, Z0 + T2);
+  box(X0, -1, Z1, X1, 0, Z0); box(X0, H, Z1, X1, H + 1, Z0);
+  // the white balcony: along the back, and down the right-hand side
+  const slab = (x0, z0, x1, z1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.3, z1 - z0), white); m.position.set((x0 + x1) / 2, BY - 0.15, (z0 + z1) / 2); root.add(m); box(x0, BY - 0.3, z0, x1, BY, z1); };
+  const parapet = (x0, z0, x1, z1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.16, x1 - x0), 1.0, Math.max(0.16, z1 - z0)), white); m.position.set((x0 + x1) / 2, BY + 0.5, (z0 + z1) / 2); root.add(m); box(m.position.x - m.geometry.parameters.width / 2, BY, m.position.z - m.geometry.parameters.depth / 2, m.position.x + m.geometry.parameters.width / 2, BY + 1, m.position.z + m.geometry.parameters.depth / 2); };
+  slab(X0, Z1, X1, -17); slab(3, -17, X1, -6);
+  parapet(X0, -17.08, 3, -16.92); parapet(2.92, -17, 3.08, -6);
+  // the thick round pillar, floor to ceiling, through the balcony's corner
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, H, 32), white); pillar.position.set(1.2, H / 2, -13); root.add(pillar);
+  box(0.55, 0, -13.65, 1.85, H, -12.35);
+  // arched doorways with rainbow trim: a dark one on the ground, a softly lit one upstairs (the way out)
+  const archShape = (w, h) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(-w / 2, h - w / 2); s.absarc(0, h - w / 2, w / 2, Math.PI, 0, true); s.lineTo(w / 2, 0); s.lineTo(-w / 2, 0); return s; };
+  const RAIN = [0xd9423f, 0xe88a3a, 0xe8cf4a, 0x5fae5a, 0x4a86c8, 0x7f5bb3];
+  const arch = (x, y, z, ry, lit) => {
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; root.add(g);
+    const w = 1.1, h = 2.3;
+    const hole = new THREE.Mesh(new THREE.ShapeGeometry(archShape(w, h), 16), new THREE.MeshBasicMaterial({ color: lit ? 0xf4f2e6 : 0x0c0c12, fog: false }));
+    hole.position.z = 0.01; g.add(hole);
+    RAIN.forEach((c, i) => {
+      const r = w / 2 + 0.05 + i * 0.055;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.03, 6, 24, Math.PI), new THREE.MeshLambertMaterial({ color: c }));
+      ring.position.set(0, h - w / 2, 0.03); g.add(ring);
+      for (const sx of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, h - w / 2, 6), ring.material); leg.position.set(sx * r, (h - w / 2) / 2, 0.03); g.add(leg); }
+    });
+    return g;
+  };
+  arch(-4.5, 0, Z1 + 0.01, 0, false);
+  const EXIT = new THREE.Vector3(-1.5, BY, Z1 + 0.01);
+  arch(EXIT.x, BY, EXIT.z, 0, true);
+  const exitLight = new THREE.PointLight(0xfff4dc, 3, 8, 1.5); exitLight.position.set(EXIT.x, BY + 1.2, EXIT.z + 0.6); root.add(exitLight);
+  // soft curving walls in front, white with fine blue pinstripes, like hung fabric
+  const stripes = canvasTex(256, (g, sz) => { g.fillStyle = '#e4ecf2'; g.fillRect(0, 0, sz, sz);
+    for (let x = 0; x < sz; x += 6) { g.fillStyle = 'rgba(70,100,140,0.35)'; g.fillRect(x, 0, 1.5, sz); } });
+  stripes.repeat.set(10, 1);
+  const soft = (x, z0, z1, bulge) => {
+    const geo = new THREE.PlaneGeometry(z0 - z1, H, 24, 1);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) { const u = p.getX(i) / (z0 - z1) + 0.5; p.setZ(i, Math.sin(u * Math.PI) * bulge + Math.sin(u * Math.PI * 3) * 0.15); }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: stripes, side: THREE.DoubleSide }));
+    m.position.set(x, H / 2, (z0 + z1) / 2); m.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2; root.add(m);
+    const xi = x + (x < 0 ? 1 : -1) * Math.abs(bulge);
+    box(Math.min(x, xi) - 0.1, 0, z1 + 1, Math.max(x, xi) + 0.1, H, z0 - 1);
+  };
+  soft(X0 + 0.9, Z0 - 0.2, -7, 1.1); soft(X1 - 0.3, Z0 - 0.2, 1.4, 0.4);
+  // stacked toy blocks: a way up to the balcony
+  const blockCols = [0xf2b8c6, 0xf6dd8c, 0xa8d8b4, 0xa9c8ef, 0xd2b6ec, 0xf4c39a];
+  for (let i = 0; i < 6; i++) {
+    const hgt = 0.7 * (i + 1), z = 0.6 - i * 1.2;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1.2, hgt, 1.2), new THREE.MeshLambertMaterial({ color: blockCols[i] }));
+    b.position.set(5.6, hgt / 2, z); root.add(b); box(5.0, 0, z - 0.6, 6.2, hgt, z + 0.6);
+  }
+  // the wooden toy rainbow, standing in the corner
+  const toy = new THREE.Group(); toy.position.set(-5.6, 0, -19.5); toy.rotation.y = 0.5; root.add(toy);
+  RAIN.forEach((c, i) => { const r = 0.7 - i * 0.1; const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.05, 10, 28, Math.PI), new THREE.MeshPhongMaterial({ color: c, shininess: 60 })); t.position.y = 0.0; t.scale.z = 2.2; toy.add(t); });
+  box(-6.4, 0, -20.2, -4.8, 0.7, -18.8);
+  // shiny balls
+  const balls = [];
+  const ballCols = [0xc8302c, 0xeae6d8, 0xd9cf5a, 0x7a2030, 0x9fb7c4, 0x506a7c, 0xe8e2c8];
+  for (let i = 0; i < 34; i++) {
+    const r = 0.09 + rand() * 0.05;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), new THREE.MeshPhongMaterial({ color: ballCols[i % ballCols.length], shininess: 110, specular: 0xffffff }));
+    m.position.set(X0 + 1 + rand() * (W - 2), r, Z0 - 2 - rand() * (D - 4));
+    root.add(m); balls.push({ m, r, v: new THREE.Vector3() });
+  }
+  // the music box upstairs: Twinkle Twinkle Little Star (public domain), slow and drifting
+  const L1 = [[0, 1], [0, 1], [7, 1], [7, 1], [9, 1], [9, 1], [7, 2]], L2 = [[5, 1], [5, 1], [4, 1], [4, 1], [2, 1], [2, 1], [0, 2]], L3 = [[7, 1], [7, 1], [5, 1], [5, 1], [4, 1], [4, 1], [2, 2]];
+  const SONG = [...L1, ...L2, ...L3, ...L3, ...L1, ...L2];
+  let songI = 0, songT = 3, loopN = 0;
+  const MSG = 'come upstairs';
+  let tt = -1.5, shown = -1, typed = false, lt9 = 0;
+  const _h9 = new THREE.Vector3(), _f9 = new THREE.Vector3(), _d9 = new THREE.Vector3(), _hw = new THREE.Vector3();
+  L.update = (dt, time) => {
+    lt9 += dt;
+    camera.getWorldPosition(_h9); camera.getWorldDirection(_f9);
+    if (!typed) {
+      tt += dt;
+      if (tt >= 0) {
+        const typeEnd = MSG.length * 0.16, holdEnd = typeEnd + 2.2, backEnd = holdEnd + MSG.length * 0.09 + 0.6;
+        let n;
+        if (tt < typeEnd) n = Math.min(MSG.length, Math.floor(tt / 0.16 + Math.sin(tt * 37) * 0.3) + 1);
+        else if (tt < holdEnd) n = MSG.length; else n = Math.max(0, MSG.length - Math.floor((tt - holdEnd) / 0.09));
+        const cursor = Math.floor(tt * 2.2) % 2 === 0 || tt < typeEnd || (tt > holdEnd && n > 0);
+        const key = n * 2 + (cursor ? 1 : 0);
+        typer.visible = true;
+        if (key !== shown) { shown = key; drawTyped(MSG.slice(0, Math.max(0, n)), cursor, MSG); if (tt < typeEnd || tt > holdEnd) sfx.tap(0.3); }
+        if (tt > backEnd) { typed = true; typer.visible = false; }
+      }
+    }
+    songT -= dt;
+    if (songT <= 0) {
+      const [semi, beats] = SONG[songI];
+      sfx.boxNote(semi - 2 - loopN * 0.2 - Math.sin(lt9 * 0.5) * 0.12, EXIT, 0.5);
+      songT += beats * (0.62 + loopN * 0.04);
+      songI++; if (songI >= SONG.length) { songI = 0; loopN = Math.min(loopN + 1, 8); songT += 2.5; }
+    }
+    exitLight.intensity = 2.6 + Math.sin(time * 1.3) * 0.5;
+    // balls: pushed by your head and hands, roll with friction, and creep towards you when unseen
+    for (const b of balls) {
+      const p = b.m.position;
+      const pushers = [_h9];
+      for (const h of hands) if (h.has && renderer.xr.isPresenting) pushers.push(handWorld(h, _hw).clone());
+      for (const q of pushers) {
+        _d9.set(p.x - q.x, 0, p.z - q.z); const d = _d9.length();
+        if (d < b.r + 0.16 && Math.abs(q.y - p.y) < 0.35 && d > 1e-4) b.v.addScaledVector(_d9.divideScalar(d), 2.2);
+      }
+      _d9.set(_h9.x - p.x, 0, _h9.z - p.z); const dist = _d9.length();
+      const seen = (_d9.x * -_f9.x + (_h9.y - p.y) * -_f9.y + _d9.z * -_f9.z) / Math.max(dist, 0.01) > 0.5;
+      if (!seen && dist > 1.2 && lt9 > 4) b.v.addScaledVector(_d9.divideScalar(dist), dt * 0.25);
+      b.v.multiplyScalar(Math.max(0, 1 - dt * 1.2));
+      if (b.v.lengthSq() > 9) b.v.setLength(3);
+      p.addScaledVector(b.v, dt);
+      if (p.x < X0 + b.r) { p.x = X0 + b.r; b.v.x = Math.abs(b.v.x) * 0.6; } if (p.x > X1 - b.r) { p.x = X1 - b.r; b.v.x = -Math.abs(b.v.x) * 0.6; }
+      if (p.z < Z1 + b.r) { p.z = Z1 + b.r; b.v.z = Math.abs(b.v.z) * 0.6; } if (p.z > Z0 - b.r) { p.z = Z0 - b.r; b.v.z = -Math.abs(b.v.z) * 0.6; }
+      const sp = b.v.length();
+      if (sp > 1e-3) b.m.rotateOnWorldAxis(_d9.set(b.v.z, 0, -b.v.x).normalize(), sp * dt / b.r);
+    }
+    if (state !== 'playing') return;
+    if (_h9.y > BY + 0.1 && Math.hypot(_h9.x - EXIT.x, _h9.z - EXIT.z) < 1.1) finishLevel();
+  };
+  L.exitPoint = new THREE.Vector3(0, -999, 0); L.exitAlways = false;
+  L.exitGlow = new THREE.MeshBasicMaterial(); L.exitMaxOpacity = 0;
+  L.start = new THREE.Vector3(0, 0, 2.2);
+  L.startYaw = 0;
+  L.intro = []; L.exitText = []; L.hudText = ''; L.noMusic = true;
+  L.wrap = () => {}; L.placeMonsterFar = () => {}; L.clampMonster = (p) => p;
+  L.dispose = () => { typer.visible = false; };
+  L.env = () => {
+    scene.background = new THREE.Color(0x8fa6b6);
+    scene.fog = new THREE.Fog(0x9db2c0, 12, 45);
+    hemi.color.set(0xeef4ff); hemi.groundColor.set(0x9fb8b2);
+    L.hemiBase = 1.35;
+    sun.color.set(0xe8f0ff); sun.intensity = 0.45; sun.castShadow = false;
+    L.sunOffset = [3, 20, 6];
+    renderer.toneMapping = THREE.NoToneMapping;
+  };
   L.next = 'end';
   buildRoot = scene;
   return L;
@@ -3894,7 +4079,7 @@ function loadLevel(name, withSeed) {
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
-  L = name === 'party' ? buildPartyLevel() : name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  L = name === 'nursery' ? buildNurseryLevel() : name === 'party' ? buildPartyLevel() : name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   groundAt = L.groundAt || null;
   L.env();
@@ -4175,7 +4360,7 @@ function peerOptions() {
 // Other players look like a little furry monkey with no legs and thick arms (Darren, 2026-12-19): happy on level 1, sadder on every level after.
 // The figure is sized for the push-yourself-along movement: eyes about 0.52 m off the ground (where the game
 // already holds your head), no legs, thick long arms reaching to wherever that player's real hands are.
-const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3, bench: 3, hill: 3, party: 0 };
+const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3, bench: 3, hill: 3, party: 0, nursery: 1 };
 const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
   g.clearRect(0, 0, s, s);
   // tan face: two eye patches joined over a big muzzle
@@ -4550,7 +4735,7 @@ class Net {
 
 // ---------------------------------------------------------------- startup
 const params = new URLSearchParams(location.search);
-loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'bench', 7: 'hill', 8: 'party' }[params.get('level')] || 'neighbourhood');
+loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'bench', 7: 'hill', 8: 'party', 9: 'nursery' }[params.get('level')] || 'neighbourhood');
 rig.position.set(L.start.x, L.start.y, L.start.z);
 rig.rotation.y = L.startYaw;
 renderer.setAnimationLoop(loop);
