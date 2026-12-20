@@ -1861,12 +1861,11 @@ const typer = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.03),
 typer.position.set(0, -0.012, -0.105);
 typer.renderOrder = 26; typer.visible = false;
 camera.add(typer);
-function drawTyped(text, cursor) {
+function drawTyped(text, cursor, full = 'take a seat') {
   const g = typeCanvas.getContext('2d');
   g.clearRect(0, 0, 1024, 192);
   g.font = '64px "Courier New", Courier, monospace';
   g.textBaseline = 'middle'; g.textAlign = 'left';
-  const full = 'take a seat';
   const x0 = 512 - g.measureText(full).width / 2;
   g.fillStyle = 'rgba(255,255,255,0.95)'; g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = 8;
   g.fillText(text, x0, 96);
@@ -2532,6 +2531,298 @@ function buildHillLevel() {
     L.hemiBase = 1.6;
     sun.color.set(0xfff3d8); sun.intensity = 2.0; sun.castShadow = false;
     L.sunOffset = [-20, 30, -25];
+    renderer.toneMapping = THREE.NoToneMapping;
+  };
+  L.next = 'party';                // the pit (and the tree) lead to level 8
+  buildRoot = scene;
+  return L;
+}
+
+// ================================================================ LEVEL 8: THE PARTY (my own design; Darren: "surprise me")
+// You drop out of level 7's pit into an enormous, empty children's birthday party: a long pink-striped hall under
+// buzzing ceiling lights, a pink-and-cream checker floor, hundreds of folding chairs in rows facing a little stage,
+// paper bunting, and balloons with smiley faces. On the stage, under a "happy birthday again" banner, a giant cake
+// with 8 lit candles. A music box plays Happy Birthday (public domain), and every time round it gets slower and
+// flatter. "make a wish" types itself on your screen.
+// The rules: any chair you aren't looking at turns to face you (look back and they all have), and the smiley
+// balloons drift after you at head height. Get right up to the cake and the candles blow out one by one. Blackout:
+// only the balloons' faces are left, they pop one by one in the dark, something laughs, and it's over (-> the end).
+function mergeGeos(parts) {          // [geometry, matrix] pairs -> one non-indexed geometry (positions + normals)
+  const pos = [], nrm = [];
+  for (const [g0, m] of parts) {
+    const g = (g0.index ? g0.toNonIndexed() : g0.clone()).applyMatrix4(m);
+    pos.push(...g.attributes.position.array); nrm.push(...g.attributes.normal.array);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  return out;
+}
+function buildPartyLevel() {
+  const root = new THREE.Group();
+  buildRoot = root;
+  const L = { name: 'party', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
+  const HW = 20, Z0 = 10, Z1 = -92, H = 8;
+  L.groundAt = () => 0;
+  // floor: big pink and cream checks
+  const checker = canvasTex(128, (g, sz) => {
+    for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { g.fillStyle = (x + y) % 2 ? '#f6c9d6' : '#fbf1e4'; g.fillRect(x * sz / 2, y * sz / 2, sz / 2, sz / 2); }
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(120,80,90,${Math.random() * 0.06})`; g.fillRect(Math.random() * sz, Math.random() * sz, 2, 2); }
+  });
+  checker.repeat.set(HW, (Z0 - Z1) / 2);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, Z0 - Z1), new THREE.MeshLambertMaterial({ map: checker }));
+  floor.rotation.x = -Math.PI / 2; floor.position.z = (Z0 + Z1) / 2; root.add(floor);
+  // walls: faded pink stripes with a cream dado band
+  const paper = canvasTex(256, (g, sz) => {
+    g.fillStyle = '#f3c6cf'; g.fillRect(0, 0, sz, sz);
+    for (let x = 0; x < sz; x += 32) { g.fillStyle = '#f9dde2'; g.fillRect(x, 0, 14, sz); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x + 15, 0, 2, sz); }
+    for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(110,70,60,${Math.random() * 0.05})`; g.fillRect(Math.random() * sz, Math.random() * sz, 3, 3); }
+  });
+  const wallMat = (w, h) => { const t = paper.clone(); t.needsUpdate = true; t.repeat.set(w / 2, h / 2); return new THREE.MeshLambertMaterial({ map: t }); };
+  const wall = (w, x, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), wallMat(w, H)); m.position.set(x, H / 2, z); m.rotation.y = ry; root.add(m); };
+  wall(Z0 - Z1, -HW, (Z0 + Z1) / 2, Math.PI / 2); wall(Z0 - Z1, HW, (Z0 + Z1) / 2, -Math.PI / 2); wall(HW * 2, 0, Z0, Math.PI);
+  const dado = new THREE.MeshLambertMaterial({ color: 0xf6ecd9 });
+  for (const sx of [-1, 1]) { const d = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, Z0 - Z1), dado); d.position.set(sx * (HW - 0.03), 0.45, (Z0 + Z1) / 2); root.add(d); }
+  // ceiling with rows of humming fluorescent panels
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, Z0 - Z1), new THREE.MeshLambertMaterial({ color: 0xf2eee8 }));
+  ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H, (Z0 + Z1) / 2); root.add(ceil);
+  const panelMat = new THREE.MeshBasicMaterial({ color: 0xfffbf0 });
+  const panels = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.2, 2.4), panelMat, 6 * 17);
+  { let k = 0; const m4 = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 17; j++) panels.setMatrixAt(k++, m4.compose(new THREE.Vector3(-15 + i * 6, H - 0.02, Z0 - 4 - j * 6), q, new THREE.Vector3(1, 1, 1))); }
+  root.add(panels);
+  const T2 = 0.5;
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HW - T2, -1, Z1 - T2), new THREE.Vector3(-HW, H + 1, Z0 + T2)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(HW, -1, Z1 - T2), new THREE.Vector3(HW + T2, H + 1, Z0 + T2)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HW, -1, Z0), new THREE.Vector3(HW, H + 1, Z0 + T2)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HW, -1, Z1 - T2), new THREE.Vector3(HW, H + 1, Z1)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HW, H, Z1), new THREE.Vector3(HW, H + 1, Z0)));
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HW, -1, Z1), new THREE.Vector3(HW, 0, Z0)));
+  // the stage: low platform, red folded curtains, a banner
+  const SZ = -78;
+  const stage = new THREE.Mesh(new THREE.BoxGeometry(HW * 2, 0.35, SZ - Z1), new THREE.MeshLambertMaterial({ color: 0x8a5a3c }));
+  stage.position.set(0, 0.175, (SZ + Z1) / 2); root.add(stage);
+  colliders.push(new THREE.Box3(new THREE.Vector3(-HW, 0, Z1), new THREE.Vector3(HW, 0.35, SZ)));
+  const folds = canvasTex(256, (g, sz) => {
+    const gr = g.createLinearGradient(0, 0, sz, 0);
+    for (let i = 0; i <= 8; i++) gr.addColorStop(i / 8, i % 2 ? '#5e0a14' : '#a3192b');
+    g.fillStyle = gr; g.fillRect(0, 0, sz, sz);
+  });
+  folds.repeat.set(10, 1);
+  const curtain = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, H), new THREE.MeshLambertMaterial({ map: folds }));
+  curtain.position.set(0, H / 2, Z1 + 0.05); root.add(curtain);
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.3), new THREE.MeshLambertMaterial({ map: canvasTexWH(1024, 148, (g, w0, h0) => {
+    g.fillStyle = '#fff4c9'; g.fillRect(0, 0, w0, h0);
+    g.font = 'bold 80px "Comic Sans MS", "Chalkboard SE", cursive'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const sz = h0;
+    const word = 'happy birthday again';
+    let total = 0; for (const ch of word) total += g.measureText(ch).width + 2;
+    let x = (w0 - total) / 2;
+    const cols = ['#e8467c', '#3fa7e0', '#f2b134', '#57b85a', '#a05fd6'];
+    for (let i = 0; i < word.length; i++) { g.fillStyle = cols[i % cols.length]; const w = g.measureText(word[i]).width; g.save(); g.translate(x + w / 2, sz / 2 + Math.sin(i) * 8); g.rotate((Math.random() - 0.5) * 0.3); g.fillText(word[i], 0, 0); g.restore(); x += w + 2; }
+  }, false) }));
+  banner.position.set(0, 5.4, Z1 + 0.1); root.add(banner);
+  // paper bunting zig-zagging across the hall
+  const flagGeo = new THREE.BufferGeometry(); flagGeo.setAttribute('position', new THREE.Float32BufferAttribute([-0.22, 0, 0, 0.22, 0, 0, 0, -0.42, 0], 3)); flagGeo.computeVertexNormals();
+  const flags = new THREE.InstancedMesh(flagGeo, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 12 * 80);
+  { const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(); let k = 0;
+    const fc = [0xf4a3c0, 0xa8d8f0, 0xfbe39a, 0xb9e7b0, 0xd5b8f2];
+    for (let r = 0; r < 12; r++) {
+      const z = Z0 - 6 - r * 7;
+      for (let i = 0; i < 80; i++) {
+        const u = i / 79, x = -HW + u * HW * 2, y = H - 0.6 - Math.sin(u * Math.PI) * 1.6;
+        q.setFromEuler(new THREE.Euler(0, (r % 2) * 0.2, 0));
+        flags.setMatrixAt(k, m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
+        flags.setColorAt(k++, c.set(fc[(i + r) % fc.length]));
+      }
+    }
+  }
+  root.add(flags);
+  // the folding chairs: one merged geometry, instanced; rows facing the stage with an aisle up the middle
+  const chairGeo = (() => {
+    const M = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+    const parts = [[new THREE.BoxGeometry(0.46, 0.04, 0.44), M(0, 0.46, 0)], [new THREE.BoxGeometry(0.46, 0.36, 0.03), M(0, 0.78, 0.22)]];
+    for (const [x, z] of [[-0.2, -0.19], [0.2, -0.19], [-0.2, 0.21], [0.2, 0.21]]) parts.push([new THREE.BoxGeometry(0.03, 0.46, 0.03), M(x, 0.23, z)]);
+    for (const x of [-0.2, 0.2]) parts.push([new THREE.BoxGeometry(0.03, 0.5, 0.03), M(x, 0.72, 0.21)]);
+    return mergeGeos(parts);
+  })();
+  const chairPos = [];
+  for (let r = 0; r < 24; r++) for (const x of [-15, -12.5, -10, -7.5, -5, -2.5, 2.5, 5, 7.5, 10, 12.5, 15]) chairPos.push(new THREE.Vector3(x + (rand() - 0.5) * 0.3, 0, -10 - r * 2.6 + (rand() - 0.5) * 0.3));
+  const chairs = new THREE.InstancedMesh(chairGeo, new THREE.MeshLambertMaterial({ color: 0x8c7480 }), chairPos.length);
+  const chairYaw = chairPos.map(() => (rand() - 0.5) * 0.12);
+  const _cm = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _yAx = new THREE.Vector3(0, 1, 0);
+  const setChair = (i) => chairs.setMatrixAt(i, _cm.compose(chairPos[i], _cq.setFromAxisAngle(_yAx, chairYaw[i]), _one));
+  chairPos.forEach((p, i) => { setChair(i); colliders.push(new THREE.Box3(new THREE.Vector3(p.x - 0.25, 0, p.z - 0.25), new THREE.Vector3(p.x + 0.25, 0.48, p.z + 0.25))); });
+  root.add(chairs);
+  // the cake: three pink tiers with cream piping and 8 candles
+  const CAKE = new THREE.Vector3(0, 0.35, -84);
+  const cake = new THREE.Group(); cake.position.copy(CAKE); root.add(cake);
+  const pink = new THREE.MeshLambertMaterial({ color: 0xf7a8c4 }), cream = new THREE.MeshLambertMaterial({ color: 0xfff6e6 });
+  let cy = 0;
+  for (const [r, h] of [[1.5, 0.55], [1.1, 0.5], [0.72, 0.45]]) {
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 32), pink); t.position.y = cy + h / 2; cake.add(t);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.06, 6, 40), cream); rim.rotation.x = Math.PI / 2; rim.position.y = cy + h; cake.add(rim);
+    cy += h;
+  }
+  colliders.push(new THREE.Box3(new THREE.Vector3(CAKE.x - 1.5, 0, CAKE.z - 1.5), new THREE.Vector3(CAKE.x + 1.5, CAKE.y + cy, CAKE.z + 1.5)));
+  const flameTex = canvasTex(64, (g, sz) => {
+    const gr = g.createRadialGradient(sz / 2, sz * 0.6, 1, sz / 2, sz * 0.6, sz / 2);
+    gr.addColorStop(0, 'rgba(255,255,230,1)'); gr.addColorStop(0.35, 'rgba(255,200,80,0.9)'); gr.addColorStop(1, 'rgba(255,120,20,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, sz, sz);
+  }, false);
+  const candles = [];
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2, x = Math.cos(a) * 0.48, z = Math.sin(a) * 0.48;
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.42, 8), new THREE.MeshLambertMaterial({ color: [0xa8d8f0, 0xfbe39a, 0xb9e7b0, 0xd5b8f2][i % 4] }));
+    c.position.set(x, cy + 0.21, z); cake.add(c);
+    const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    f.scale.set(0.14, 0.26, 1); f.position.set(x, cy + 0.53, z); cake.add(f);
+    candles.push(f);
+  }
+  const candleLight = new THREE.PointLight(0xffb060, 6, 14, 1.6); candleLight.position.set(0, cy + 1, 0); cake.add(candleLight);
+  // smiley balloons: 16 up by the ceiling and 12 that drift after you at head height
+  const faceTex = canvasTex(128, (g, sz) => {
+    g.clearRect(0, 0, sz, sz); g.fillStyle = '#1a1014';
+    g.beginPath(); g.ellipse(44, 52, 7, 11, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(84, 52, 7, 11, 0, 0, 7); g.fill();
+    g.lineWidth = 6; g.lineCap = 'round'; g.strokeStyle = '#1a1014'; g.beginPath(); g.arc(64, 70, 30, 0.2, Math.PI - 0.2); g.stroke();
+  }, false);
+  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex, transparent: true, depthWrite: false, fog: false });
+  // in the blackout the same smiles glow, pale and soft, hanging in the dark
+  const glowTex = canvasTex(128, (g, sz) => {
+    g.clearRect(0, 0, sz, sz); g.shadowColor = 'rgba(255,240,240,0.9)'; g.shadowBlur = 10; g.fillStyle = '#fff4f4';
+    g.beginPath(); g.ellipse(44, 52, 7, 11, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(84, 52, 7, 11, 0, 0, 7); g.fill();
+    g.lineWidth = 6; g.lineCap = 'round'; g.strokeStyle = '#fff4f4'; g.beginPath(); g.arc(64, 70, 30, 0.2, Math.PI - 0.2); g.stroke();
+  }, false);
+  const balloonGeo = new THREE.SphereGeometry(0.34, 18, 14); balloonGeo.scale(1, 1.2, 1);
+  const strGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -0.4, 0), new THREE.Vector3(0.03, -1.0, 0), new THREE.Vector3(-0.02, -1.6, 0)]);
+  const strMat = new THREE.LineBasicMaterial({ color: 0xeeeeee });
+  const balloons = [];
+  const bcols = [0xff8fb4, 0x8fd0ff, 0xffe17a, 0x9be89a, 0xc9a2ff, 0xff9f7a];
+  for (let i = 0; i < 28; i++) {
+    const follow = i < 12;
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(balloonGeo, new THREE.MeshLambertMaterial({ color: bcols[i % bcols.length], emissive: bcols[i % bcols.length], emissiveIntensity: 0.15 }));
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), faceMat); face.position.z = 0.35; face.position.y = 0.04;
+    g.add(body, face, new THREE.Line(strGeo, strMat));
+    const x = (rand() - 0.5) * HW * 1.8, z = Z0 - 8 - rand() * 70;
+    g.position.set(x, follow ? 1.3 : H - 0.6 - rand() * 0.6, z);
+    root.add(g);
+    balloons.push({ g, body, follow, ph: rand() * 6, off: new THREE.Vector3((rand() - 0.5) * 12, 0, (rand() - 0.5) * 12), alive: true });
+  }
+  // the warped music box: Happy Birthday (public domain), slower and flatter each time round
+  const SONG = [[-5, .75], [-5, .25], [-3, 1], [-5, 1], [0, 1], [-1, 2], [-5, .75], [-5, .25], [-3, 1], [-5, 1], [2, 1], [0, 2],
+                [-5, .75], [-5, .25], [7, 1], [4, 1], [0, 1], [-1, 1], [-3, 2], [5, .75], [5, .25], [4, 1], [0, 1], [2, 1], [0, 3]];
+  let songI = 0, songT = 2.5, loopN = 0;
+  // the typed message
+  const MSG = 'make a wish';
+  let tt = -1.5, shown = -1, typed = false;
+  // state
+  let lt8 = 0, wishAt = -1, outAt = -1, nextCreak = 0;
+  const _h8 = new THREE.Vector3(), _f8 = new THREE.Vector3(), _d8 = new THREE.Vector3();
+  L.chairsFacing = () => chairYaw.filter((y, i) => Math.abs(y) > 0.5).length;
+  L.cake = CAKE;
+  L.update = (dt, time) => {
+    lt8 += dt;
+    camera.getWorldPosition(_h8); camera.getWorldDirection(_f8);
+    // typing
+    if (!typed) {
+      tt += dt;
+      if (tt >= 0) {
+        const typeEnd = MSG.length * 0.16, holdEnd = typeEnd + 2.2, backEnd = holdEnd + MSG.length * 0.09 + 0.6;
+        let n;
+        if (tt < typeEnd) n = Math.min(MSG.length, Math.floor(tt / 0.16 + Math.sin(tt * 37) * 0.3) + 1);
+        else if (tt < holdEnd) n = MSG.length; else n = Math.max(0, MSG.length - Math.floor((tt - holdEnd) / 0.09));
+        const cursor = Math.floor(tt * 2.2) % 2 === 0 || tt < typeEnd || (tt > holdEnd && n > 0);
+        const key = n * 2 + (cursor ? 1 : 0);
+        typer.visible = true;
+        if (key !== shown) { shown = key; drawTyped(MSG.slice(0, Math.max(0, n)), cursor, MSG); if (tt < typeEnd || tt > holdEnd) sfx.tap(0.3); }
+        if (tt > backEnd) { typed = true; typer.visible = false; }
+      }
+    }
+    // the music box, until the candles go out
+    if (wishAt < 0) {
+      songT -= dt;
+      if (songT <= 0) {
+        const [semi, beats] = SONG[songI];
+        const flat = loopN * 0.35 + Math.sin(lt8 * 0.7) * 0.15;              // drifting flatter and wobbling
+        sfx.boxNote(semi - flat, CAKE, 0.55);
+        songT += beats * (0.5 + loopN * 0.07);
+        songI++; if (songI >= SONG.length) { songI = 0; loopN++; songT += 1.5; }
+      }
+    }
+    // chairs: any chair you're not looking at turns to face you
+    if (outAt < 0 && lt8 > 3) {
+      let changed = false, turnedNow = -1;
+      for (let i = 0; i < chairPos.length; i++) {
+        const p = chairPos[i];
+        _d8.set(p.x - _h8.x, 0.5 - _h8.y, p.z - _h8.z);
+        const dist = _d8.length();
+        if (dist < 0.01) continue;
+        const seen = _d8.dot(_f8) / dist > 0.42;
+        if (seen) continue;
+        const want = Math.atan2(-(_h8.x - p.x), -(_h8.z - p.z));
+        if (Math.abs(((chairYaw[i] - want + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 0.05) { chairYaw[i] = want; setChair(i); changed = true; turnedNow = i; }
+      }
+      if (changed) {
+        chairs.instanceMatrix.needsUpdate = true;
+        if (lt8 > nextCreak) { nextCreak = lt8 + 1.5 + Math.random() * 2; sfx.creak(chairPos[turnedNow].clone().setY(0.4)); }
+      }
+    }
+    // balloons
+    for (const b of balloons) {
+      if (!b.alive) continue;
+      b.ph += dt;
+      if (b.follow && outAt < 0) {
+        _d8.set(_h8.x + b.off.x, 1.1 + Math.sin(b.ph * 0.8) * 0.25, _h8.z + b.off.z);
+        b.g.position.lerp(_d8, Math.min(1, dt * 0.25));
+        if (b.g.position.distanceTo(_h8) < 2.5) b.off.multiplyScalar(1.01);        // keep just out of reach
+        else if (b.off.length() > 4) b.off.multiplyScalar(0.999);                    // and slowly creep closer
+      } else b.g.position.y += Math.sin(b.ph * 0.6) * 0.002;
+      b.g.lookAt(_h8.x, b.g.position.y, _h8.z);
+      b.g.rotation.z = Math.sin(b.ph * 0.9) * 0.08;
+    }
+    // candles flicker; get right up to the cake and they blow out one by one
+    candles.forEach((f, i) => { if (f.visible) f.scale.set(0.14 + Math.sin(time * 13 + i) * 0.015, 0.26 + Math.sin(time * 17 + i * 2) * 0.03, 1); });
+    if (state !== 'playing') return;
+    if (wishAt < 0 && Math.hypot(_h8.x - CAKE.x, _h8.z - CAKE.z) < 2.6) wishAt = lt8;
+    if (wishAt >= 0) {
+      const w = lt8 - wishAt;
+      candles.forEach((f, i) => { if (f.visible && w > 0.4 + i * 0.35) { f.visible = false; sfx.puff(cake.localToWorld(f.position.clone())); candleLight.intensity *= 0.72; } });
+      if (outAt < 0 && w > 0.4 + 8 * 0.35 + 0.6) {
+        // blackout: every light dies, only the balloons' smiling faces are left
+        outAt = lt8;
+        panelMat.color.set(0x000000); candleLight.intensity = 0;
+        hemi.intensity = 0; sun.intensity = 0; L.hemiBase = 0;
+        scene.background.set(0x000000); scene.fog.color.set(0x000000);
+        for (const b of balloons) { b.body.material.emissiveIntensity = 0; }
+        faceMat.map = glowTex; faceMat.needsUpdate = true; strMat.color.set(0x000000);
+      }
+    }
+    if (outAt >= 0) {
+      const o = lt8 - outAt;
+      hemi.intensity = 0; sun.intensity = 0;
+      // after 2 s they pop, one by one, nearest last
+      const alive = balloons.filter((b) => b.alive).sort((a, b) => b.g.position.distanceToSquared(_h8) - a.g.position.distanceToSquared(_h8));
+      const due = Math.floor((o - 2) / 0.32);
+      if (due >= 0 && due >= balloons.length - alive.length && alive.length) { const b = alive[0]; b.alive = false; b.g.visible = false; sfx.pop(b.g.position); }
+      if (o > 2 + balloons.length * 0.32 + 0.8 && !L.laughed) { L.laughed = true; for (let k = 0; k < 3; k++) setTimeout(() => sfx.laugh(_h8.clone().add(new THREE.Vector3(Math.random() * 8 - 4, 0.5, Math.random() * 8 - 4)), 1, 0.8 + Math.random() * 0.4), k * 700); }
+      if (o > 2 + balloons.length * 0.32 + 4) finishLevel();
+    }
+  };
+  L.exitPoint = new THREE.Vector3(0, -999, 0); L.exitAlways = false;
+  L.exitGlow = new THREE.MeshBasicMaterial(); L.exitMaxOpacity = 0;
+  L.start = new THREE.Vector3(0, 0, -3);
+  L.startYaw = 0;
+  L.intro = []; L.exitText = []; L.hudText = ''; L.noMusic = true;
+  L.wrap = () => {}; L.placeMonsterFar = () => {}; L.clampMonster = (p) => p;
+  L.dispose = () => { typer.visible = false; };
+  L.env = () => {
+    scene.background = new THREE.Color(0xf3e3e6);
+    scene.fog = new THREE.Fog(0xf0d9de, 30, 120);
+    hemi.color.set(0xfff3ea); hemi.groundColor.set(0xd9a7b4);
+    L.hemiBase = 1.45;
+    sun.color.set(0xfff1e0); sun.intensity = 0.6; sun.castShadow = false;
+    L.sunOffset = [0, 30, 5];
     renderer.toneMapping = THREE.NoToneMapping;
   };
   L.next = 'end';
@@ -3322,6 +3613,29 @@ const sfx = (() => {
       o.connect(bp); bp.connect(g); g.connect(pan); pan.connect(master);
       o.start(t); o.stop(t + 0.9);
     },
+    // one music-box note at a place (level 8's warped birthday song); semi = semitones from C6
+    boxNote(semi, pos, gain = 0.5) {
+      if (!ctx) return;
+      const pan = panner(); pan.refDistance = 4; pan.rolloffFactor = 0.6; if (pos) setPos(pan, pos);
+      pan.connect(master); pan.connect(wet);
+      note(1046.5 * Math.pow(2, semi / 12), ctx.currentTime + 0.01, gain, pan);
+      setTimeout(() => pan.disconnect(), 2500);
+    },
+    // a balloon popping: a sharp crack and a puff
+    pop(pos) {
+      if (!ctx) return;
+      const pan = panner(); if (pos) setPos(pan, pos); pan.connect(master); pan.connect(wet);
+      const t = ctx.currentTime;
+      burst(t, 0.09, 1800, 1.4, pan, 0.6); burst(t, 0.25, 500, 0.4, pan, 0.8);
+      setTimeout(() => pan.disconnect(), 1500);
+    },
+    // a candle being blown out
+    puff(pos) {
+      if (!ctx) return;
+      const pan = panner(); if (pos) setPos(pan, pos); pan.connect(master);
+      burst(ctx.currentTime, 0.35, 700, 0.35, pan, 0.5);
+      setTimeout(() => pan.disconnect(), 1200);
+    },
     // a looping music file (level 6's piano); returns a stop() function
     loopFile(url, vol = 0.8) {
       if (!ctx) return () => {};
@@ -3440,7 +3754,7 @@ function loadLevel(name, withSeed) {
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
-  L = name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  L = name === 'party' ? buildPartyLevel() : name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   groundAt = L.groundAt || null;
   L.env();
@@ -3721,7 +4035,7 @@ function peerOptions() {
 // Other players look like a little furry monkey with no legs and thick arms (Darren, 2026-12-19): happy on level 1, sadder on every level after.
 // The figure is sized for the push-yourself-along movement: eyes about 0.52 m off the ground (where the game
 // already holds your head), no legs, thick long arms reaching to wherever that player's real hands are.
-const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3, bench: 3, hill: 3 };
+const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3, bench: 3, hill: 3, party: 0 };
 const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
   g.clearRect(0, 0, s, s);
   // tan face: two eye patches joined over a big muzzle
@@ -4096,7 +4410,7 @@ class Net {
 
 // ---------------------------------------------------------------- startup
 const params = new URLSearchParams(location.search);
-loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'bench', 7: 'hill' }[params.get('level')] || 'neighbourhood');
+loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'bench', 7: 'hill', 8: 'party' }[params.get('level')] || 'neighbourhood');
 rig.position.set(L.start.x, L.start.y, L.start.z);
 rig.rotation.y = L.startYaw;
 renderer.setAnimationLoop(loop);
