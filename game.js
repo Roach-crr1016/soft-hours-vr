@@ -1839,221 +1839,182 @@ function buildFieldLevel() {
     sun.color.set(0xfff6e4); sun.intensity = 1.7; sun.castShadow = false;
     renderer.toneMapping = THREE.NoToneMapping;
   };
-  L.next = 'playplace';             // falling through the pit lands you in level 6 (Darren)
+  L.next = 'house';                 // falling through the pit lands you in level 6 (Darren)
   buildRoot = scene;
   return L;
 }
 
 
-// ================================================================ LEVEL 6: THE PLAY PLACE (Darren, 2026-12-20)
-// From his picture of an indoor kids' jungle gym: a huge ball pit full of coloured balls, a wide wavy rainbow slide
-// coming down off a climbing tower into it, green arched railings and netting, padded platforms and bridges, cartoon
-// trees on the walls. Empty, bright and humming. You drop into the ball pit from the level 5 pit.
-function slideHeightAt(z) {           // the rainbow slide's surface: 4.2 m at the top (z = 7), wavy, down to 0.25 m in the pit
-  const t = clamp((7 - z) / 11, 0, 1);
-  return 0.25 + 3.95 * (1 - t) + 0.45 * Math.sin(t * Math.PI * 3) * (1 - t) * t * 4;
-}
-function buildPlayLevel() {
+// ================================================================ LEVEL 6: THE 2000s HOUSE (Darren, 2026-12-20)
+// He first asked for an indoor play place, then: "remake to look like a 2000s house". So: the inside of an empty
+// early-2000s suburban home at monkey size, everything huge around you. Beige carpet and walls, popcorn ceiling, a
+// tan sectional sofa, an oak entertainment centre with a big CRT TV showing static, a ceiling fan turning slowly,
+// a kitchen with oak cabinets, a white fridge and beige tile, a dining table, a beige desktop computer, blinds
+// glowing with daylight, family photos with no faces, stairs that go up into the ceiling. Nobody is home.
+function buildHouseLevel() {
   const root = new THREE.Group();
   buildRoot = root;
-  const L = { name: 'playplace', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
-  const RX = 22, RZ = 18, RH = 9;
-  const solid = (x, y0, z, w, h, d, m, tile = 1) => {
+  const L = { name: 'house', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
+  const X0 = -11, X1 = 11, Z0 = -9, Z1 = 9, CH = 2.7;
+  const lam = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra });
+  const solid = (x, y0, z, w, h, d, m, tile = 1, collide = true) => {
     const mesh = new THREE.Mesh(boxGeo(w, h, d, tile), m);
     mesh.position.set(x, y0 + h / 2, z); root.add(mesh);
-    colliders.push(new THREE.Box3().setFromCenterAndSize(mesh.position, new THREE.Vector3(w, h, d)));
+    if (collide) colliders.push(new THREE.Box3().setFromCenterAndSize(mesh.position, new THREE.Vector3(w, h, d)));
     return mesh;
   };
-  const lam = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra });
-  // padded foam floor tiles in bright colours
-  const foam = canvasTex(256, (c, S) => {
-    const cols = ['#e8423f', '#f6c33b', '#3fa6e8', '#53c25a'];
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { c.fillStyle = cols[(i * 2 + j) % 4]; c.fillRect(i * S / 2, j * S / 2, S / 2, S / 2); }
-    c.strokeStyle = 'rgba(0,0,0,0.18)'; c.lineWidth = 3; c.strokeRect(0, 0, S, S); c.strokeRect(0, 0, S / 2, S / 2); c.strokeRect(S / 2, S / 2, S / 2, S / 2);
+  const noiseTex = (base, spots, n, size = 256) => canvasTex(size, (c, S) => {
+    c.fillStyle = base; c.fillRect(0, 0, S, S);
+    for (let i = 0; i < n; i++) { c.fillStyle = spots[i % spots.length]; c.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 2, 1 + Math.random() * 2); }
   });
-  // walls: pale mint with big cartoon pine trees and green hills, like the back wall in the picture
-  const wallTex = canvasTexWH(1024, 256, (c, W, H) => {
-    c.fillStyle = '#cfeee0'; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#9fd98a'; c.beginPath(); c.moveTo(0, H);
-    for (let x = 0; x <= W; x += 32) c.lineTo(x, H * 0.72 - Math.sin(x / W * Math.PI * 4) * 22);
-    c.lineTo(W, H); c.fill();
-    for (let i = 0; i < 6; i++) {
-      const x = 80 + i * 170, h = 120 + (i % 3) * 25;
-      c.fillStyle = '#7a5230'; c.fillRect(x - 6, H * 0.72 - 10, 12, 26);
-      c.fillStyle = ['#2e9c4a', '#3fb35a', '#27884a'][i % 3];
-      for (let k = 0; k < 3; k++) { c.beginPath(); const y = H * 0.72 - 10 - k * h / 3.4; c.moveTo(x - 46 + k * 9, y); c.lineTo(x + 46 - k * 9, y); c.lineTo(x, y - h / 2.2); c.fill(); }
-    }
-    c.fillStyle = '#ffffff'; for (let i = 0; i < 5; i++) { c.beginPath(); c.ellipse(100 + i * 210, 40 + (i % 2) * 20, 50, 16, 0, 0, 7); c.fill(); }
-  });
-  wallTex.wrapT = THREE.ClampToEdgeWrapping;
-  const floorM = lam(0xffffff, { map: foam });
-  // floor around the ball pit (the pit is x -7..7, z -12..-1, its bottom lower down)
-  const PX0 = -7, PX1 = 7, PZ0 = -12, PZ1 = -1, PIT_Y = -0.45;
-  for (const [x0, x1, z0, z1] of [[-RX, PX0, -RZ, RZ], [PX1, RX, -RZ, RZ], [PX0, PX1, PZ1, RZ], [PX0, PX1, -RZ, PZ0]]) {
-    const f = solid((x0 + x1) / 2, -1, (z0 + z1) / 2, x1 - x0, 1, z1 - z0, floorM, 2);
-  }
-  // pit bottom: painted with more balls, so no gaps show between the real ones
-  const ballsTex = canvasTex(256, (c, S) => {
-    c.fillStyle = '#2f5fae'; c.fillRect(0, 0, S, S);
-    const cols = ['#e8323c', '#f7d23a', '#2f8de4', '#43c159', '#f08a2b', '#ffffff', '#d94fb0'];
-    for (let i = 0; i < 900; i++) {
-      const x = Math.random() * S, y = Math.random() * S, r = 9 + Math.random() * 3;
-      const g = c.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
-      const col = cols[i % cols.length]; g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, col); g.addColorStop(1, 'rgba(0,0,0,0.6)');
-      c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
-    }
-  });
-  solid(0, -2, (PZ0 + PZ1) / 2, PX1 - PX0, 2 + PIT_Y, PZ1 - PZ0, lam(0xffffff, { map: ballsTex }), 1.6);
-  // soft padded rim round the pit (blue cushions), with a gap at the far side to climb out
-  const rimM = lam(0x2f6fd0);
-  solid(0, 0, PZ0 - 0.3, PX1 - PX0 + 1.2, 0.55, 0.6, rimM);
-  solid(PX0 - 0.3, 0, (PZ0 + PZ1) / 2, 0.6, 0.55, PZ1 - PZ0, rimM);
-  solid(PX1 + 0.3, 0, (PZ0 + PZ1) / 2, 0.6, 0.55, PZ1 - PZ0, rimM);
-  const fw = PX1 - 0.3 - 2.7;                                                   // front rim, with a gap where the slide comes in
-  solid(-2.7 - fw / 2, 0, PZ1 + 0.3, fw + 0.6, 0.55, 0.6, rimM);
-  solid(2.7 + fw / 2, 0, PZ1 + 0.3, fw + 0.6, 0.55, 0.6, rimM);
-  // the balls: thousands of shiny coloured balls filling the pit up to the floor
-  {
-    const BR = 0.11, cols = [0xe8323c, 0xf7d23a, 0x2f8de4, 0x43c159, 0xf08a2b, 0xffffff, 0xd94fb0];
-    const geo = new THREE.SphereGeometry(BR, 8, 6);
-    const n = 5200;
-    const im = new THREE.InstancedMesh(geo, new THREE.MeshPhongMaterial({ shininess: 80, specular: 0x666666 }), n);
-    const m = new THREE.Matrix4(), c = new THREE.Color();
-    for (let i = 0; i < n; i++) {
-      const x = PX0 + 0.1 + Math.random() * (PX1 - PX0 - 0.2), z = PZ0 + 0.1 + Math.random() * (PZ1 - PZ0 - 0.2);
-      const y = -0.1 + Math.random() * 0.12 - (i % 2 === 0 ? 0.17 : 0);
-      m.makeTranslation(x, y, z); im.setMatrixAt(i, m);
-      im.setColorAt(i, c.setHex(cols[(Math.random() * cols.length) | 0]));
-    }
-    im.computeBoundingSphere();
-    root.add(im);
-  }
-  // room shell
-  const wallM = lam(0xffffff, { map: wallTex });
-  wallTex.repeat.set(1, 1);
-  for (const [x, z, w, d, rep] of [[0, -RZ - 0.25, RX * 2, 0.5, 2], [0, RZ + 0.25, RX * 2, 0.5, 2], [-RX - 0.25, 0, 0.5, RZ * 2, 1.6], [RX + 0.25, 0, 0.5, RZ * 2, 1.6]]) {
-    const geo = new THREE.BoxGeometry(w, RH, d);
-    const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * rep);
-    const mesh = new THREE.Mesh(geo, wallM); mesh.position.set(x, RH / 2, z); root.add(mesh);
-    colliders.push(new THREE.Box3().setFromObject(mesh));
-  }
-  wallTex.wrapS = THREE.RepeatWrapping;
-  solid(0, RH, 0, RX * 2 + 1, 0.4, RZ * 2 + 1, new THREE.MeshBasicMaterial({ color: 0xd4d9dd }));   // ceiling tiles
-  // humming fluorescent panels in the ceiling
-  for (let x = -15; x <= 15; x += 7.5) for (let z = -12; z <= 12; z += 6) {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ color: 0xf8fbff }));
-    p.rotation.x = Math.PI / 2; p.position.set(x, RH - 0.01, z); root.add(p);
-  }
-  // ---- the tall tower the slide starts from (yellow posts, red deck at 4.2 m), steps up its back
-  const post = (x, z, h, col) => solid(x, 0, z, 0.25, h, 0.25, lam(col));
-  const deckY = 4.2;
-  for (const [x, z] of [[-3, 7], [3, 7], [-3, 11], [3, 11]]) post(x, z, deckY + 1.6, 0xf2c230);
-  solid(0, deckY - 0.25, 9, 6.25, 0.25, 4.25, lam(0xd8352f));
-  // padded steps up the back of the tower (big chunky blocks, monkey-sized)
-  for (let i = 0; i < 9; i++) solid(4.4, 0, 11.6 - i * 0.55, 2.4, 0.47 * (i + 1), 0.55, lam([0x3fa6e8, 0x53c25a, 0xf6c33b][i % 3]));
-  // the rainbow slide: five lanes, red to blue, a wavy ramp from the deck down into the balls
-  {
-    const lanes = [0xe8323c, 0xf08a2b, 0xf7d23a, 0x43c159, 0x2f8de4], LW = 1.0, Z0 = 7, Z1 = -4, SEGS = 60;
-    lanes.forEach((col, li) => {
-      const x0 = -2.5 + li * LW;
-      const pos = [], idx = [];
-      for (let k = 0; k <= SEGS; k++) {
-        const z = Z0 + (Z1 - Z0) * k / SEGS, y = slideHeightAt(z);
-        for (const xx of [x0, x0 + LW * 0.5, x0 + LW]) {
-          const dip = xx === x0 + LW * 0.5 ? -0.08 : 0;            // each lane is a shallow trough
-          pos.push(xx, y + dip, z);
-        }
-        if (k > 0) { const b = k * 3, a = b - 3; idx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2); }
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-      root.add(new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: col, shininess: 90, side: THREE.DoubleSide })));
-    });
-    // low side walls on the slide and the underside supports
-    for (const sx of [-2.6, 2.6]) for (let k = 0; k < 22; k++) {
-      const z = Z0 + (Z1 - Z0) * (k + 0.5) / 22, y = slideHeightAt(z);
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.4, 0.55), lam(0x2f8de4)); rail.position.set(sx, y + 0.15, z); root.add(rail);
-    }
-  }
-  // ---- a second, lower climbing tower with netting and a bridge with green arches (x 10..16)
-  const T2 = { x: 13, z: 6, y: 2.2 };
-  for (const [x, z] of [[10.5, 3.5], [15.5, 3.5], [10.5, 8.5], [15.5, 8.5]]) post(x, z, T2.y + 3.4, 0x43c159);
-  solid(T2.x, T2.y - 0.25, T2.z, 5.25, 0.25, 5.25, lam(0x2f8de4));
-  solid(T2.x, T2.y + 2.4, T2.z, 5.6, 0.25, 5.6, lam(0x7fd06a));                             // little roof
-  for (let i = 0; i < 5; i++) solid(T2.x, 0, 9.4 + i * 0.55, 2.2, 0.45 * (5 - i), 0.55, lam([0xf6c33b, 0xe8423f][i % 2]));
-  // a sloping bridge from the slide tower's deck down to tower 2, with green arches over it like the picture
-  const arch = new THREE.TorusGeometry(1.1, 0.07, 8, 24, Math.PI);
-  const archM = lam(0x3fbf3f);
-  const bridgeLen = 10.5 - 3.2, steps = 8;
-  for (let i = 0; i < steps; i++) {
-    const x = 3.2 + (i + 0.5) * bridgeLen / steps, y = deckY + (T2.y - deckY) * (i + 0.5) / steps;
-    solid(x, y - 0.22, 7.6, bridgeLen / steps + 0.02, 0.22, 2.2, lam(0xf6c33b));
-    const a = new THREE.Mesh(arch, archM); a.position.set(x, y, 7.6); a.rotation.y = Math.PI / 2; root.add(a);
-  }
-  // netting: see-through green mesh panels round tower 2 and along the bridge
-  const netTex = canvasTex(128, (c, S) => {
-    c.clearRect(0, 0, S, S); c.strokeStyle = '#1f7a2c'; c.lineWidth = 3;
-    for (let i = 0; i <= S; i += 16) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, S); c.stroke(); c.beginPath(); c.moveTo(0, i); c.lineTo(S, i); c.stroke(); }
-  });
-  netTex.colorSpace = THREE.SRGBColorSpace;
-  const netM = new THREE.MeshLambertMaterial({ map: netTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide });
-  const net = (x, y, z, w, h, ry) => {
-    const g = new THREE.PlaneGeometry(w, h); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * h);
-    const m = new THREE.Mesh(g, netM); m.position.set(x, y, z); m.rotation.y = ry; root.add(m);
-    const b = new THREE.Box3().setFromObject(m); b.expandByScalar(0.04); colliders.push(b);
+  const carpet = lam(0xffffff, { map: noiseTex('#cbb89a', ['#bfa98a', '#d6c4a6', '#b59f80', '#ddd0b6'], 9000) });
+  const wallM = lam(0xffffff, { map: noiseTex('#e6dcc6', ['#ddd2ba', '#ece4d0'], 2500) });
+  const ceilM = new THREE.MeshBasicMaterial({ map: noiseTex('#f2efe8', ['#dcd8cf', '#ffffff', '#e8e4da'], 12000) });
+  const tile = lam(0xffffff, { map: canvasTex(256, (c, S) => {
+    c.fillStyle = '#d8c8a8'; c.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { c.fillStyle = (i + j) % 2 ? '#d2c19f' : '#dccdae'; c.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); }
+    for (let k = 0; k < 600; k++) { c.fillStyle = 'rgba(120,100,70,0.12)'; c.fillRect(Math.random() * S, Math.random() * S, 3, 2); }
+    c.fillStyle = '#b9a988'; c.fillRect(0, 126, S, 4); c.fillRect(126, 0, 4, S);
+  }) });
+  const oak = lam(0xffffff, { map: canvasTex(256, (c, S) => {
+    c.fillStyle = '#b8874f'; c.fillRect(0, 0, S, S);
+    for (let i = 0; i < 160; i++) { c.strokeStyle = `rgba(${110 + Math.random() * 40 | 0},${70 + Math.random() * 25 | 0},35,0.35)`; c.lineWidth = 1 + Math.random() * 2;
+      c.beginPath(); const y = Math.random() * S; c.moveTo(0, y); c.bezierCurveTo(S / 3, y + Math.random() * 10 - 5, 2 * S / 3, y + Math.random() * 10 - 5, S, y); c.stroke(); }
+  }) });
+  const microfiber = lam(0xffffff, { map: noiseTex('#b9a07a', ['#ad9470', '#c4ab85', '#a88f6a'], 7000) });
+  const counter = lam(0xffffff, { map: noiseTex('#5b544c', ['#7d756a', '#3d3832', '#9a9184', '#2c2824'], 9000) });   // speckled "granite" laminate
+
+  // ---- floor, ceiling, outer walls
+  solid((X0 + X1) / 2 - 4, -0.5, 0, (X1 - X0) - 8, 0.5, Z1 - Z0, carpet, 1.2);          // living room carpet (x -11..3)
+  solid(7, -0.5, 0, 8, 0.5, Z1 - Z0, tile, 0.6);                                       // kitchen / dining tile (x 3..11)
+  solid(0, CH, 0, X1 - X0, 0.3, Z1 - Z0, ceilM, 1.5);                                   // popcorn ceiling
+  for (const [x, z, w, d] of [[0, Z0 - 0.15, X1 - X0 + 0.6, 0.3], [0, Z1 + 0.15, X1 - X0 + 0.6, 0.3], [X0 - 0.15, 0, 0.3, Z1 - Z0], [X1 + 0.15, 0, 0.3, Z1 - Z0]]) solid(x, 0, z, w, CH, d, wallM, 1.5);
+  // white baseboards
+  const white = lam(0xf7f5ef);
+  for (const [x, z, w, d] of [[0, Z0 + 0.03, X1 - X0, 0.06], [0, Z1 - 0.03, X1 - X0, 0.06], [X0 + 0.03, 0, 0.06, Z1 - Z0], [X1 - 0.03, 0, 0.06, Z1 - Z0]]) solid(x, 0, z, w, 0.12, d, white, 1, false);
+  // a half wall between living room and kitchen (with a wide opening), like an open-plan 2000s layout
+  solid(3, 0, -5.5, 0.15, CH, 7, wallM, 1.5);
+  solid(3, 0, 6.5, 0.15, CH, 5, wallM, 1.5);
+  solid(3, 2.1, 0.5, 0.15, CH - 2.1, 7, wallM, 1.5);
+
+  // ---- living room
+  // tan microfiber sectional (L shape) facing the TV on the left wall
+  const sofaSeat = (x, z, w, d) => { solid(x, 0, z, w, 0.45, d, microfiber, 0.8); };
+  sofaSeat(-5.5, 4.6, 4.2, 1.0); solid(-5.5, 0, 5.25, 4.2, 0.95, 0.3, microfiber, 0.8);      // long side + back
+  sofaSeat(-3.0, 3.1, 1.0, 2.6); solid(-2.35, 0, 3.1, 0.3, 0.95, 2.6, microfiber, 0.8);     // short side + back
+  solid(-7.7, 0, 4.6, 0.3, 0.65, 1.0, microfiber, 0.8);                                   // arm
+  for (let i = 0; i < 3; i++) solid(-7.0 + i * 1.3, 0.45, 4.55, 1.2, 0.14, 0.9, microfiber, 0.8, false);   // seat cushions
+  // throw pillows (burgundy and sage, very 2000s)
+  for (const [x, col] of [[-7.2, 0x7a2b35], [-4.0, 0x8a9a6b]]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.14), lam(col)); p.position.set(x, 0.78, 5.0); p.rotation.z = 0.2; root.add(p); }
+  // oak coffee table and a beige area rug
+  solid(-5.4, 0, 2.4, 1.8, 0.45, 0.9, oak, 0.8);
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.2), lam(0xffffff, { map: canvasTex(256, (c, S) => {
+    c.fillStyle = '#8b6a4c'; c.fillRect(0, 0, S, S); c.strokeStyle = '#d9c7a2'; c.lineWidth = 10; c.strokeRect(14, 14, S - 28, S - 28);
+    c.strokeStyle = '#5b3f2c'; c.lineWidth = 4; c.strokeRect(34, 34, S - 68, S - 68);
+    c.fillStyle = '#c3a476'; for (let i = 0; i < 4; i++) { c.beginPath(); c.ellipse(64 + (i % 2) * 128, 64 + (i >> 1) * 128, 22, 12, i, 0, 7); c.fill(); }
+  }, false) }));
+  rug.rotation.x = -Math.PI / 2; rug.position.set(-5.4, 0.01, 2.4); root.add(rug);
+  // oak entertainment centre against the far wall with a big grey CRT showing static, DVD player, speakers
+  const ecX = -5.4, ecZ = Z0 + 0.4;
+  solid(ecX, 0, ecZ, 3.2, 0.7, 0.7, oak, 0.8);
+  solid(ecX - 1.45, 0.7, ecZ, 0.3, 1.4, 0.7, oak, 0.8); solid(ecX + 1.45, 0.7, ecZ, 0.3, 1.4, 0.7, oak, 0.8); solid(ecX, 2.1, ecZ, 3.2, 0.12, 0.7, oak, 0.8);
+  const crt = solid(ecX, 0.7, ecZ + 0.05, 1.3, 1.0, 0.75, lam(0x4a4b4f), 1);
+  const staticTex = canvasTex(128, (c, S) => { const d = c.createImageData(S, S); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255 | 0; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } c.putImageData(d, 0, 0); });
+  staticTex.repeat.set(1, 1);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.72), new THREE.MeshBasicMaterial({ map: staticTex, color: 0xbfd4ff }));
+  screen.position.set(ecX, 1.2, ecZ + 0.43); root.add(screen);
+  solid(ecX, 0.45, ecZ + 0.12, 0.9, 0.12, 0.5, lam(0x1d1d1f), 1, false);                // DVD player on the shelf
+  for (const sx of [-1, 1]) solid(ecX + sx * 2.2, 0, ecZ + 0.1, 0.45, 1.1, 0.45, lam(0x2a2a2c), 1);   // tower speakers
+  // floor lamp with a glowing shade
+  solid(-9.8, 0, 5.8, 0.06, 1.7, 0.06, lam(0x7a6a4a), 1);
+  const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 0.38, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe9b8, side: THREE.DoubleSide }));
+  shade.position.set(-9.8, 1.75, 5.8); root.add(shade);
+  // ceiling fan, turning slowly
+  const fan = new THREE.Group(); fan.position.set(-5.4, CH - 0.35, 1.5); root.add(fan);
+  fan.add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.2, 14), lam(0xb08d57)));
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff2d0 })); bowl.position.y = -0.1; fan.add(bowl);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.25, 6), lam(0xb08d57)); rod.position.y = 0.22; fan.add(rod);
+  for (let i = 0; i < 5; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.02, 0.17), oak); b.position.set(Math.cos(i * 1.2566) * 0.5, 0.02, Math.sin(i * 1.2566) * 0.5); b.rotation.y = -i * 1.2566; fan.add(b); }
+  // windows with white blinds and bright daylight behind (you can't see outside)
+  const windowAt = (x, z, ry) => {
+    const g = new THREE.Group(); g.position.set(x, 1.45, z); g.rotation.y = ry; root.add(g);
+    const light = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.3), new THREE.MeshBasicMaterial({ color: 0xfafcff })); g.add(light);
+    for (let i = 0; i < 18; i++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.05, 0.01), new THREE.MeshLambertMaterial({ color: 0xf4f2ec })); sl.position.set(0, -0.62 + i * 0.073, 0.03); sl.rotation.x = 0.6; g.add(sl); }
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(1.78, 1.48, 0.04), white); fr.position.z = -0.03; g.add(fr);
   };
-  net(T2.x, T2.y + 1.1, 3.5, 5, 2.2, 0); net(15.5, T2.y + 1.1, T2.z, 5, 2.2, Math.PI / 2);
-  // red tube slide off tower 2 back to the floor (a curved tube to look at, solid as a ramp)
-  {
-    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(15.5, T2.y + 0.4, 4), new THREE.Vector3(18, 1.6, 1), new THREE.Vector3(17, 0.8, -3), new THREE.Vector3(14.5, 0.5, -5.5)]);
-    root.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.55, 14, false), new THREE.MeshPhongMaterial({ color: 0xe8323c, shininess: 60, side: THREE.DoubleSide })));
+  windowAt(-8.6, Z1 - 0.02, Math.PI); windowAt(-3.2, Z1 - 0.02, Math.PI); windowAt(X0 + 0.02, -3, Math.PI / 2);
+  windowAt(8.5, Z0 + 0.02, 0);
+  // family photos on the walls: frames full of warm blur where the faces should be
+  const photoTex = (seed) => canvasTex(128, (c, S) => {
+    const g = c.createLinearGradient(0, 0, 0, S); g.addColorStop(0, ['#9cc3e6', '#e8c9a0', '#b8d8a8'][seed % 3]); g.addColorStop(1, '#6b5a48'); c.fillStyle = g; c.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2 + seed % 3; i++) { c.fillStyle = '#e2b897'; c.beginPath(); c.ellipse(30 + i * 34, 56, 13, 16, 0, 0, 7); c.fill(); c.fillStyle = ['#3b4f7a', '#7a2b35', '#556b2f'][i % 3]; c.fillRect(17 + i * 34, 74, 26, 60); }
+    c.filter = 'blur(3px)'; c.drawImage(c.canvas, 0, 0); c.filter = 'none';
+  }, false);
+  [[-9.0, 1.6, 0], [-7.6, 1.75, 1], [-6.4, 1.55, 2], [-2.2, 1.7, 3]].forEach(([x, y, sd]) => {
+    const f = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.48, 0.04), oak); f.position.set(x, y, Z1 - 0.03); root.add(f);
+    const ph = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.38), new THREE.MeshBasicMaterial({ map: photoTex(sd) })); ph.position.set(x, y, Z1 - 0.06); ph.rotation.y = Math.PI; root.add(ph);
+  });
+  // beige desktop computer on a little desk in the corner
+  solid(-9.6, 0, -6.6, 1.6, 0.75, 0.8, oak, 0.8);
+  solid(-9.6, 0.75, -6.75, 0.55, 0.48, 0.5, lam(0xd9d2bd), 1);                          // CRT monitor
+  const mon = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.32), new THREE.MeshBasicMaterial({ color: 0x2f6fb8 })); mon.position.set(-9.6, 0.99, -6.49); root.add(mon);
+  solid(-8.95, 0, -6.6, 0.22, 0.5, 0.55, lam(0xd9d2bd), 1);                             // tower
+  solid(-9.6, 0.75, -6.35, 0.5, 0.03, 0.17, lam(0xd9d2bd), 1, false);                   // keyboard
+  // stairs up into the ceiling (they just stop there)
+  for (let i = 0; i < 12; i++) solid(1.9 - 0.0, 0, Z0 + 1.0 + i * 0.28, 1.1, 0.21 * (i + 1), 0.28, carpet, 1.2);
+  solid(1.3, 0, Z0 + 2.7, 0.05, 1.0, 3.4, oak, 1, false);                               // banister
+
+  // ---- kitchen (x 3..11, z -9..0): oak cabinets, speckled counters, white fridge, black stove, microwave, sink
+  solid(7, 0, Z0 + 0.35, 6.4, 0.9, 0.7, oak, 0.8);
+  solid(7, 0.9, Z0 + 0.35, 6.5, 0.05, 0.74, counter, 0.6);
+  solid(X1 - 0.35, 0, -5.5, 0.7, 0.9, 4.2, oak, 0.8);
+  solid(X1 - 0.35, 0.9, -5.5, 0.74, 0.05, 4.3, counter, 0.6);
+  solid(7, 1.55, Z0 + 0.2, 6.4, 0.75, 0.4, oak, 0.8, false);                            // upper cabinets
+  for (let i = 0; i < 8; i++) { const k = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.02), lam(0xc9b27a)); k.position.set(4.2 + i * 0.8, 0.75, Z0 + 0.71); root.add(k); }
+  solid(4.0, 0, Z0 + 0.42, 0.9, 1.85, 0.8, lam(0xf3f2ee), 1);                            // white fridge
+  solid(6.6, 0.96, Z0 + 0.4, 0.75, 0.02, 0.6, lam(0x101010), 1, false);                  // black glass cooktop
+  const sink = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.03, 0.45), lam(0xb7bcc2)); sink.position.set(8.6, 0.955, Z0 + 0.38); root.add(sink);
+  solid(9.8, 0.95, Z0 + 0.35, 0.6, 0.35, 0.4, lam(0x2b2b2d), 1, false);                  // microwave
+  // dining table and chairs
+  solid(7, 0.7, 4.5, 2.2, 0.06, 1.2, oak, 0.8);
+  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) solid(7 + lx * 0.95, 0, 4.5 + lz * 0.45, 0.07, 0.7, 0.07, oak, 1);
+  for (const [cx, cz, ry] of [[6.4, 3.5, 0], [7.6, 3.5, 0], [6.4, 5.5, 1], [7.6, 5.5, 1]]) {
+    solid(cx, 0.42, cz, 0.45, 0.05, 0.45, oak, 1);
+    solid(cx, 0.42, cz + (ry ? 0.2 : -0.2), 0.45, 0.5, 0.05, oak, 1, false);
+    for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) solid(cx + lx * 0.19, 0, cz + lz * 0.19, 0.04, 0.42, 0.04, oak, 1, false);
   }
-  // a few big soft shapes on the floor to climb on
-  for (const [x, z, col] of [[-15, 10, 0xf6c33b], [-13, -6, 0xd94fb0], [15, -12, 0x43c159], [-17, -14, 0x3fa6e8]]) {
-    const c = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.9, 20), lam(col)); c.position.set(x, 0.45, z); root.add(c);
-    colliders.push(new THREE.Box3().setFromCenterAndSize(c.position, new THREE.Vector3(1.9, 0.9, 1.9)));
-  }
-  // the slide is a smooth floor you can slide down (a heightfield inside its footprint)
-  L.groundAt = (x, z) => (Math.abs(x) <= 2.5 && z <= 7 && z >= -4 ? slideHeightAt(z) : -100);
-  // the way on (my guess until Darren says): a little black door up on tower 2, under its roof
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.8, 0.1), new THREE.MeshBasicMaterial({ color: 0x050506 }));
-  door.position.set(T2.x, T2.y + 0.9, T2.z + 2.4); door.rotation.y = 0; root.add(door);
-  L.exitPoint = new THREE.Vector3(T2.x, T2.y + 0.6, T2.z + 2.1);
+  // fruit bowl, some lights over the table
+  const bowlM = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), lam(0xd9d2bd)); bowlM.position.set(7, 0.96, 4.5); bowlM.rotation.x = Math.PI; root.add(bowlM);
+  const pend = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.3, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe6b0, side: THREE.DoubleSide })); pend.position.set(7, CH - 0.6, 4.5); root.add(pend);
+
+  // ---- the front door (white six-panel), the way on (my guess)
+  const door = solid(X1 - 0.08, 0, 4.5, 0.1, 2.1, 1.0, lam(0xf6f4ee), 1, false);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), lam(0xc9a64e)); knob.position.set(X1 - 0.16, 1.0, 4.1); root.add(knob);
+  L.exitPoint = new THREE.Vector3(X1 - 0.5, 0.6, 4.5);
   L.exitAlways = true;
   L.exitGlow = new THREE.MeshBasicMaterial();
   L.exitMaxOpacity = 0;
-  // you fall in from the level 5 pit and land in the balls
-  L.start = new THREE.Vector3(-3, 0, -8);
-  L.startYaw = 0;
-  L.startDrop = 6.5;
+
+  // you fall out of the ceiling onto the carpet in the living room
+  L.start = new THREE.Vector3(-5.4, 0, -1.5);
+  L.startYaw = Math.PI;               // facing the sofa and the photos
+  L.startDrop = 1.6;
   L.intro = []; L.exitText = []; L.hudText = ''; L.noMusic = true;
   L.wrap = () => {};
   L.placeMonsterFar = () => {};
   L.clampMonster = (p) => p;
-  // far-off children laughing now and then, though there's nobody here
-  let laughIn = 6;
-  const _sp = new THREE.Vector3();
+  let staticT = 0;
   L.update = (dt) => {
-    // on the slide you actually slide: a push down the slope while you're sitting on it
-    camera.getWorldPosition(_sp);
-    if (Math.abs(_sp.x) <= 2.5 && _sp.z <= 7 && _sp.z >= -4) {
-      const foot = _sp.y - T.bodyDrop - T.bodyRadius, sh = slideHeightAt(_sp.z);
-      if (foot - sh < 0.3 && foot - sh > -0.5) velocity.z = Math.max(-9, velocity.z - 45 * dt);   // strong enough to beat the ground friction
-    }
-    laughIn -= dt;
-    if (laughIn <= 0) {
-      laughIn = 7 + Math.random() * 10;
-      const a = Math.random() * Math.PI * 2;
-      camera.getWorldPosition(_lp);
-      sfx.laugh(_lp.clone().add(new THREE.Vector3(Math.cos(a) * 14, 1.5, Math.sin(a) * 14)), 0.18, 330);
-    }
+    fan.rotation.y += dt * 1.1;
+    staticT += dt;
+    if (staticT > 0.06) { staticT = 0; staticTex.offset.set(Math.random(), Math.random()); }
   };
   L.env = () => {
-    scene.background = new THREE.Color(0xdfe8ee);
-    scene.fog = new THREE.Fog(0xe6eef2, 30, 90);
-    hemi.color.set(0xffffff); hemi.groundColor.set(0xb9c6cf);
-    L.hemiBase = 1.55;
-    sun.color.set(0xffffff); sun.intensity = 1.1; sun.castShadow = false;
+    scene.background = new THREE.Color(0xf2efe8);
+    scene.fog = new THREE.Fog(0xe8e0d0, 14, 40);
+    hemi.color.set(0xfff6e6); hemi.groundColor.set(0xb8a68a);
+    L.hemiBase = 1.5;
+    sun.color.set(0xfff1d8); sun.intensity = 0.9; sun.castShadow = false;
     L.sunOffset = [4, 20, 6];
     renderer.toneMapping = THREE.NoToneMapping;
   };
@@ -2933,7 +2894,7 @@ function loadLevel(name, withSeed) {
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
-  L = name === 'playplace' ? buildPlayLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  L = name === 'house' ? buildHouseLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   groundAt = L.groundAt || null;
   L.env();
@@ -3214,7 +3175,7 @@ function peerOptions() {
 // Other players look like a little furry monkey with no legs and thick arms (Darren, 2026-12-19): happy on level 1, sadder on every level after.
 // The figure is sized for the push-yourself-along movement: eyes about 0.52 m off the ground (where the game
 // already holds your head), no legs, thick long arms reaching to wherever that player's real hands are.
-const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3, playplace: 3 };
+const MOOD_OF = { neighbourhood: 0, tunnel: 1, void: 2, plain: 3, field: 3, house: 3 };
 const monkeyFaces = [0, 1, 2, 3].map((mood) => canvasTex(256, (g, s) => {
   g.clearRect(0, 0, s, s);
   // tan face: two eye patches joined over a big muzzle
@@ -3588,7 +3549,7 @@ class Net {
 
 // ---------------------------------------------------------------- startup
 const params = new URLSearchParams(location.search);
-loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'playplace' }[params.get('level')] || 'neighbourhood');
+loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'house' }[params.get('level')] || 'neighbourhood');
 rig.position.set(L.start.x, L.start.y, L.start.z);
 rig.rotation.y = L.startYaw;
 renderer.setAnimationLoop(loop);
