@@ -1888,7 +1888,8 @@ function buildBenchLevel() {
   const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'varying vec3 vP; void main(){ float h = clamp(vP.y, 0.0, 1.0); vec3 top = vec3(0.16,0.52,0.93); vec3 hor = vec3(0.86,0.92,0.98); gl_FragColor = vec4(mix(hor, top, pow(h, 0.45)), 1.0); }',
+    uniforms: { dark: { value: 0 } },
+    fragmentShader: 'uniform float dark; varying vec3 vP; void main(){ float h = clamp(vP.y, 0.0, 1.0); vec3 top = vec3(0.16,0.52,0.93); vec3 hor = vec3(0.86,0.92,0.98); gl_FragColor = vec4(mix(hor, top, pow(h, 0.45)) * (1.0 - dark), 1.0); }',
   }));
   sky.renderOrder = -10;
   root.add(sky);
@@ -1932,9 +1933,11 @@ function buildBenchLevel() {
   for (let i = 0; i < 4; i++) part(0, 0.45, -0.18 + i * 0.13, 2.1, 0.04, 0.1);            // seat slats
   for (let i = 0; i < 3; i++) part(0, 0.62 + i * 0.13, -0.33, 2.1, 0.09, 0.035, -0.12);    // back slats
   for (const x of [-0.95, 0, 0.95]) { part(x, 0.22, 0.02, 0.06, 0.45, 0.5); part(x, 0.6, -0.34, 0.06, 0.55, 0.05, -0.12); }   // legs and back posts
-  // sit on the bench (touch the seat) to move on (my guess until Darren says)
-  L.exitPoint = new THREE.Vector3(0, by + 0.55, BENCH_Z - 0.05);
-  L.exitAlways = true;
+  // sitting on the bench (Darren): the sky goes black and his scary piano starts playing (assets/bench_piano.mp3, looped).
+  // There's no way on from here yet.
+  const seat = new THREE.Vector3(0, by + 0.55, BENCH_Z - 0.05);
+  L.exitPoint = new THREE.Vector3(0, -999, 0);
+  L.exitAlways = false;
   L.exitGlow = new THREE.MeshBasicMaterial();
   L.exitMaxOpacity = 0;
   L.start = new THREE.Vector3(0, benchHeight(0, 4), 4);
@@ -1948,10 +1951,30 @@ function buildBenchLevel() {
   for (const [x0, z0, x1, z1] of [[-E, -E, E, -E + 1], [-E, E - 1, E, E], [-E, -E, -E + 1, E], [E - 1, -E, E, E]]) colliders.push(new THREE.Box3(new THREE.Vector3(x0, -5, z0), new THREE.Vector3(x1, 30, z1)));
   // "take a seat": types itself out, sits there, then someone backspaces it
   const MSG = 'take a seat';
-  let tt = -1.5, shown = -1, done = false;
+  let tt = -1.5, shown = -1, done = false, satAt = -1, stopMusic = null, lt6 = 0, sunBase6 = 1;
+  const grassMat = root.children[0].material, grassCol = grassMat.color.clone();
+  const _st = new THREE.Vector3();
+  L.sat = () => satAt >= 0; L.seat = seat;
   typer.visible = false;
   L.update = (dt) => {
     if (L.sky) camera.getWorldPosition(L.sky.position);
+    lt6 += dt;
+    // sit: your body (or a hand) on the seat
+    if (satAt < 0) {
+      camera.getWorldPosition(_st);
+      let on = Math.abs(_st.x - seat.x) < 1.1 && Math.abs(_st.z - seat.z) < 0.45 && _st.y - seat.y < 1.0 && _st.y > seat.y - 0.2;
+      for (const h of hands) if (h.has && handWorld(h, _st).distanceTo(seat) < 0.5) on = true;
+      if (on) { satAt = lt6; sunBase6 = sun.intensity; stopMusic = sfx.loopFile('assets/bench_piano.mp3', 0.9); for (const h of hands) haptic(h, 0.5, 300); }
+    }
+    if (satAt >= 0) {
+      const k = clamp((lt6 - satAt) / 3, 0, 1);                 // the sky drains to black over 3 s
+      L.sky.material.uniforms.dark.value = k;
+      scene.background.setRGB(0.56 * (1 - k), 0.76 * (1 - k), 0.94 * (1 - k));
+      scene.fog.color.setRGB(0.86 * (1 - k), 0.91 * (1 - k), 0.96 * (1 - k));
+      hemi.intensity = L.hemiBase * (1 - 0.75 * k);
+      sun.intensity = sunBase6 * (1 - 0.85 * k);
+      grassMat.color.copy(grassCol).multiplyScalar(1 - 0.4 * k);
+    }
     if (done) return;
     tt += dt;
     if (tt < 0) return;
@@ -1967,7 +1990,7 @@ function buildBenchLevel() {
     if (key !== shown) { shown = key; drawTyped(MSG.slice(0, Math.max(0, n)), cursor); if (tt < typeEnd || tt > holdEnd) sfx.tap(0.3); }
     if (tt > backEnd) { done = true; typer.visible = false; }
   };
-  L.dispose = () => { typer.visible = false; };
+  L.dispose = () => { typer.visible = false; if (stopMusic) stopMusic(); };
   L.env = () => {
     scene.background = new THREE.Color(0x8fc3ef);
     scene.fog = new THREE.Fog(0xdbe9f5, 90, 280);
@@ -2746,6 +2769,17 @@ const sfx = (() => {
       o.connect(bp); bp.connect(g); g.connect(pan); pan.connect(master);
       o.start(t); o.stop(t + 0.9);
     },
+    // a looping music file (level 6's piano); returns a stop() function
+    loopFile(url, vol = 0.8) {
+      if (!ctx) return () => {};
+      const g = ctx.createGain(); g.gain.value = vol; g.connect(master);
+      let src = null, stopped = false;
+      fetch(url).then((r) => r.arrayBuffer()).then((ab) => ctx.decodeAudioData(ab)).then((buf) => {
+        if (stopped) return;
+        src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(g); src.start();
+      }).catch(() => {});
+      return () => { stopped = true; if (src) { try { src.stop(); } catch (e) { /* */ } } g.disconnect(); };
+    },
     // play Darren's scream; near (or no pos) it is full blast, far away it still carries a long way
     screamClip(pos) {
       if (!ctx || !screamBuf) return false;
@@ -3342,7 +3376,8 @@ class Remote {
   }
   update(dt) {
     const a = this.av;
-    this.here = this.got && this.lv === levelName && performance.now() - this.at < 3000;
+    // on level 6 every player is alone (Darren): each gets their own empty bench field, nobody else in it
+    this.here = this.got && this.lv === levelName && levelName !== 'bench' && performance.now() - this.at < 3000;
     for (const m of [a.head, a.body, ...a.hands, ...a.arms]) m.visible = this.here;
     if (!this.here) return;
     a.setMood(MOOD_OF[this.lv] || 0);
