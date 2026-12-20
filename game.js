@@ -2310,11 +2310,144 @@ function buildHillLevel() {
     smile.position.copy(_hc).addScaledVector(sunDir, 220);
     smile.lookAt(_hc);
     smile.rotateZ(Math.sin(time * 0.4) * 0.06);      // it rocks very slightly, like it's humming
+    stepMimic(dt);
+    camera.getWorldPosition(_hc);
     if (state !== 'playing') return;
     let at = Math.hypot(_hc.x - TX, _hc.z - TZ) < 1.35 && _hc.y < ty + 4;
     for (const h of hands) if (h.has && handWorld(h, _hp7).y < ty + 4 && Math.hypot(_hp7.x - TX, _hp7.z - TZ) < 1.05) at = true;
     if (at) finishLevel();
   };
+  // THE MIMIC (Darren): a monkey that looks exactly like a player (a friend's collar colour in multiplayer, yours when
+  // you're alone) and copies that player's every move about 5 s late, as if it were them, standing off to one side.
+  // Get within 2.5 m of it, or wait 75 s, and it gives itself away: its face goes wrong, it screams and runs at you.
+  // Each player has their own mimic (my guess). Caught: you start level 7 again (my guess).
+  const DELAY = 5, REC = 1 / 20;
+  const rec = [];                      // { t, x, y (height above ground), z, yaw, l, r } of whoever it copies
+  let recT = 0, lt7 = 0, mim = null, mimOff = null, mimSrc = null, revealed = -1, mimSpeed = 6.5, mimStep = 0, mimPhase = 0;
+  const _ms = new THREE.Vector3(), _mf7 = new THREE.Vector3(), _me = new THREE.Euler(), _mq = new THREE.Quaternion();
+  const sourceNow = () => {            // the player it copies: a friend here with you if there is one, else you
+    if (net) for (const r of net.remotes.values()) if (r.here) return r;
+    return null;
+  };
+  const recordSource = (src) => {
+    let hx, hy, hz, yaw, l = null, r = null;
+    if (src) {
+      const hp = src.av.head.position; hx = hp.x; hy = hp.y; hz = hp.z;
+      yaw = _me.setFromQuaternion(src.av.head.quaternion, 'YXZ').y;
+      if (src.hAbs[0]) l = src.av.hands[0].position.clone().sub(hp);
+      if (src.hAbs[1]) r = src.av.hands[1].position.clone().sub(hp);
+    } else {
+      camera.getWorldPosition(_ms); hx = _ms.x; hy = _ms.y; hz = _ms.z;
+      camera.getWorldQuaternion(_mq); yaw = _me.setFromQuaternion(_mq, 'YXZ').y;
+      if (renderer.xr.isPresenting) {
+        if (hands[0].has) l = handWorld(hands[0], new THREE.Vector3()).sub(_ms);
+        if (hands[1].has) r = handWorld(hands[1], new THREE.Vector3()).sub(_ms);
+      }
+    }
+    rec.push({ t: lt7, x: hx, y: hy - hillHeight(hx, hz), z: hz, yaw, l, r });
+    while (rec.length && rec[0].t < lt7 - DELAY - 1) rec.shift();
+  };
+  const makeMimic = (src) => {
+    const av = makeAvatar(src ? src.index : 0);
+    for (const m of [av.head, av.body, ...av.hands, ...av.arms]) m.visible = true;
+    av.setMood(MOOD_OF.hill);
+    // the face it shows once it gives itself away: black holes for eyes and a long dark mouth
+    av.badFace = canvasTex(256, (g, sz) => {
+      g.drawImage(monkeyFaces[MOOD_OF.hill].image, 0, 0);
+      g.fillStyle = '#000';
+      for (const x of [86, 170]) { g.beginPath(); g.ellipse(x, 96, 24, 34, 0, 0, 7); g.fill(); }
+      g.beginPath(); g.ellipse(128, 190, 40, 46, 0, 0, 7); g.fill();
+      g.fillStyle = '#a00'; for (const x of [86, 170]) { g.beginPath(); g.arc(x, 104, 5, 0, 7); g.fill(); }
+    }, false);
+    return av;
+  };
+  const posePart = (av, hx, hy, hz, yaw, l, r) => {
+    av.head.position.set(hx, hy, hz);
+    av.head.rotation.set(0, yaw, 0);
+    av.body.position.copy(av.head.position); av.body.rotation.set(0, yaw, 0);
+    [l, r].forEach((o, i) => {
+      const m = av.hands[i];
+      if (o) m.position.set(hx + o.x, hy + o.y, hz + o.z);
+      else m.position.set(i ? 0.26 : -0.26, -0.47, -0.16).applyEuler(av.body.rotation).add(av.body.position);
+    });
+    av.reach(0); av.reach(1);
+  };
+  const stepMimic = (dt) => {
+    lt7 += dt;
+    if (state !== 'playing') return;
+    const src = sourceNow();
+    if (src !== mimSrc && !mim) mimSrc = src;
+    recT -= dt;
+    if (recT <= 0) { recT = REC; recordSource(mimSrc); }
+    camera.getWorldPosition(_hc);
+    if (!mim) {
+      if (lt7 < 2) return;
+      mim = makeMimic(mimSrc); L.mimic = mim;
+      const a = rand() * Math.PI * 2;
+      mimOff = new THREE.Vector3(Math.cos(a) * 9, 0, Math.sin(a) * 9);   // it stands 9 m away from whoever it copies
+    }
+    if (revealed < 0) {
+      // play back the recording from DELAY seconds ago
+      let k = rec.length - 1;
+      while (k > 0 && rec[k].t > lt7 - DELAY) k--;
+      const f = rec[Math.max(0, k)];
+      if (!f) return;
+      const mx = f.x + mimOff.x, mz = f.z + mimOff.z;
+      posePart(mim, mx, hillHeight(mx, mz) + f.y, mz, f.yaw, f.l, f.r);
+      const d = Math.hypot(_hc.x - mx, _hc.z - mz);
+      if (d < 2.5 || lt7 > 75) {          // it gives itself away
+        revealed = lt7;
+        const faceMesh = mim.head.children[1];
+        faceMesh.material.map = mim.badFace; faceMesh.material.needsUpdate = true;
+        mim.setMood = () => {};
+        sfx.screamClip(mim.head.position);
+        for (const h of hands) haptic(h, 0.8, 400);
+      }
+      return;
+    }
+    // chase: knuckle-running straight at you, head twitching
+    const hp = mim.head.position;
+    _mf7.set(_hc.x - hp.x, 0, _hc.z - hp.z);
+    const dist = _mf7.length(); _mf7.divideScalar(dist || 1);
+    if (lt7 - revealed < 0.8) {               // a moment frozen, turned to stare at you
+      const yaw0 = Math.atan2(-_mf7.x, -_mf7.z);
+      mim.head.rotation.set(0, yaw0, 0); mim.body.rotation.set(0, yaw0, 0);
+      return;
+    }
+    mimSpeed = Math.min(9, 6.5 + (lt7 - revealed) * 0.08);
+    const st = Math.min(dist, mimSpeed * dt);
+    hp.x += _mf7.x * st; hp.z += _mf7.z * st;
+    mimPhase += dt * mimSpeed * 2.4;
+    hp.y = hillHeight(hp.x, hp.z) + 0.55 + Math.abs(Math.sin(mimPhase)) * 0.08;
+    const yaw = Math.atan2(-_mf7.x, -_mf7.z);
+    mim.head.rotation.set(0, yaw, Math.sin(lt7 * 23) * 0.2);
+    mim.body.position.copy(hp); mim.body.rotation.set(0.25, yaw, 0);
+    _ms.set(-_mf7.z, 0, _mf7.x);
+    mim.hands.forEach((hnd, i) => {
+      const ph = mimPhase + i * Math.PI, sd = i ? 1 : -1;
+      const fx = hp.x + _ms.x * 0.24 * sd + _mf7.x * Math.sin(ph) * 0.32, fz = hp.z + _ms.z * 0.24 * sd + _mf7.z * Math.sin(ph) * 0.32;
+      hnd.position.set(fx, hillHeight(fx, fz) + 0.06 + Math.max(0, Math.cos(ph)) * 0.18, fz);
+    });
+    mim.reach(0); mim.reach(1);
+    mimStep -= dt;
+    if (mimStep <= 0) { mimStep = 0.3; if (dist < 25) sfx.step(hp); }
+    if (dist < 0.75 && Math.abs(_hc.y - hp.y) < 1.5) {
+      L.monster = { group: mim.head, scareY: 0 };     // for the catch scene only
+      caught();
+    }
+  };
+  L.caughtNext = 'hill';
+  L.onCaught = () => { sfx.screamClip(); };
+  L.stepCaught = (t) => {
+    if (mim) {
+      camera.getWorldDirection(_mf7);
+      mim.head.rotation.set(0, Math.atan2(_mf7.x, _mf7.z), Math.sin(t * 9) * 0.25);
+      mim.body.position.copy(mim.head.position); mim.body.rotation.set(0, mim.head.rotation.y, 0);
+    }
+    fade.material.color.set(0x000000);
+    fade.material.opacity = clamp((t - 1.2) / 0.5, 0, 1);
+  };
+  L.dispose = () => { if (mim) mim.remove(); L.monster = null; };
   L.env = () => {
     scene.background = new THREE.Color(0xa9c3e6);
     scene.fog = new THREE.Fog(0xc9d8ec, 110, 290);
@@ -3706,7 +3839,7 @@ function makeAvatar(i) {
 
 class Remote {
   constructor(id, index) {
-    this.id = id; this.av = makeAvatar(index);
+    this.id = id; this.index = index; this.av = makeAvatar(index);
     this.abs = new THREE.Vector3(); this.q = new THREE.Quaternion();
     this.hAbs = [null, null]; this.lv = ''; this.sees = false; this.got = false;
     this.head = new THREE.Vector3();       // their head in our local coordinates
