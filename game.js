@@ -2003,6 +2003,17 @@ function buildBenchLevel() {
       leaf.scale.set(1.2, 0.12, 0.45); leaf.position.set(sx * 0.55, 1.2 + (sx > 0 ? 0.5 : 0), 0); leaf.rotation.z = sx * 0.4;
       flower.add(leaf);
     }
+    // a very light glow (Darren): a faint warm halo behind the head and a soft light on the grass round it
+    const haloTex = canvasTex(128, (g, sz) => {
+      const gr = g.createRadialGradient(sz / 2, sz / 2, 0, sz / 2, sz / 2, sz / 2);
+      gr.addColorStop(0, 'rgba(255,214,120,0.55)'); gr.addColorStop(0.45, 'rgba(255,190,90,0.18)'); gr.addColorStop(1, 'rgba(255,170,60,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, sz, sz);
+    }, false);
+    const halo = new THREE.Mesh(quadGeo, new THREE.MeshBasicMaterial({ map: haloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    halo.scale.set(7, 7, 1); halo.position.set(0, 4.4, -0.05);
+    const glow = new THREE.PointLight(0xffc878, 2.2, 14, 1.5); glow.position.set(0, 3.6, 0.6);
+    flower.add(halo, glow);
+    flower.userData.halo = halo; flower.userData.glow = glow;
     flower.add(st, head);
     flower.userData.head = head;
     flower.visible = false; flower.scale.setScalar(0.001);
@@ -2099,6 +2110,8 @@ function buildBenchLevel() {
     flower.scale.setScalar(Math.max(0.001, u >= 1 ? 1 + Math.sin(lt6 * 1.6) * 0.03 : 1 + 2.7 * Math.pow(u - 1, 3) + 1.7 * Math.pow(u - 1, 2)));
     camera.getWorldPosition(_cp);
     flower.rotation.y = Math.atan2(_cp.x - flower.position.x, _cp.z - flower.position.z);
+    const pulse = 0.85 + Math.sin(lt6 * 1.3) * 0.15;                  // breathes softly
+    flower.userData.halo.material.opacity = pulse; flower.userData.glow.intensity = 2.2 * pulse;
     if (state !== 'playing' || u < 1) return;
     let at = Math.hypot(_cp.x - flower.position.x, _cp.z - flower.position.z) < 1.4;
     for (const h of hands) if (h.has && handWorld(h, _st).distanceTo(flower.position) < 3.5 && Math.hypot(_st.x - flower.position.x, _st.z - flower.position.z) < 0.9) at = true;
