@@ -736,6 +736,7 @@ function buildNeighbourhood() {
     if (!dx && !dz) return;
     wrapOff.x += dx; wrapOff.z += dz;
     rig.position.x += dx; rig.position.z += dz;
+    rig.updateMatrixWorld(true);   // so the head/hands sent to other players this frame are already wrapped (Darren: arms broke on every loop)
     L.monster.group.position.x += dx; L.monster.group.position.z += dz;
     for (const o of L.uniques) { o.position.x += dx; o.position.z += dz; }
     for (const m of L.memories) { m.base.x += dx; m.base.z += dz; }
@@ -2573,32 +2574,98 @@ function buildPartyLevel() {
   confetti.repeat.set(HW * 2 / 1.6, (Z0 - Z1) / 1.6);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, Z0 - Z1), new THREE.MeshLambertMaterial({ map: confetti }));
   floor.rotation.x = -Math.PI / 2; floor.position.z = (Z0 + Z1) / 2; root.add(floor);
-  // walls: red stripes (Darren 2026-12-20) with a cream dado band
+  // DREAMCORE (Darren 2026-12-20 "remake level 8 into a more dreamcore themed level"): the party room has come apart.
+  // No ceiling, just a soft pink-to-baby-blue sky with big clouds; the red walls stand in broken pieces with empty
+  // doorframes between them; past the confetti carpet a still, glassy water floor runs off into pink haze; chairs and
+  // lit doors float in the air; dust motes drift. The cake, balloons, music box and the blackout ending are unchanged.
+  floor.position.y = 0.012;
+  const dream = [];                                     // everything that glows or shows the sky; hidden in the blackout
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 vP; void main(){ float h = clamp(vP.y, -0.2, 1.0); vec3 low = vec3(1.0, 0.80, 0.88), mid = vec3(0.98, 0.86, 0.95), top = vec3(0.62, 0.80, 1.0);' +
+      ' vec3 c = h < 0.25 ? mix(low, mid, max(h, 0.0) / 0.25) : mix(mid, top, (h - 0.25) / 0.75); gl_FragColor = vec4(c, 1.0); }',
+  }));
+  skyDome.renderOrder = -10; skyDome.position.set(0, 0, (Z0 + Z1) / 2); root.add(skyDome); dream.push(skyDome);
+  // big soft clouds all round (Darren's cloud cut-outs from level 4)
+  const clouds = new THREE.Group(); root.add(clouds); dream.push(clouds);
+  const cloudPics = [['plain_cloud1.png', 586 / 280], ['plain_cloud2.png', 566 / 372], ['plain_cloud3.png', 380 / 146], ['plain_cloud4.png', 566 / 264]].map(([n, a]) => {
+    const t = photo(n); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return [t, a]; });
+  for (let i = 0; i < 22; i++) {
+    const [t, asp] = cloudPics[i % 4];
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, fog: false, depthWrite: false, transparent: true, opacity: 0.95 }));
+    const ang = i / 22 * Math.PI * 2 + rand() * 0.2, dist = 90 + rand() * 90, w = 30 + rand() * 30;
+    sp.scale.set(w, w / asp, 1); sp.position.set(Math.cos(ang) * dist, 14 + rand() * 40, (Z0 + Z1) / 2 + Math.sin(ang) * dist);
+    clouds.add(sp);
+  }
+  // glassy water floor out to the haze: a pale mirror of the sky with slow ripples
+  const skyEnv = canvasTexWH(256, 128, (g, w0, h0) => {
+    const gr = g.createLinearGradient(0, 0, 0, h0);
+    gr.addColorStop(0, '#9ecbff'); gr.addColorStop(0.45, '#fbe0f2'); gr.addColorStop(0.5, '#ffd0e0'); gr.addColorStop(1, '#f6c6d8');
+    g.fillStyle = gr; g.fillRect(0, 0, w0, h0);
+    for (let i = 0; i < 18; i++) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.beginPath(); g.ellipse(Math.random() * w0, 15 + Math.random() * 35, 12 + Math.random() * 16, 4 + Math.random() * 4, 0, 0, 7); g.fill(); }
+  }, false);
+  skyEnv.mapping = THREE.EquirectangularReflectionMapping;
+  const ripple = canvasTex(256, (g, sz) => {
+    g.fillStyle = '#e9dcef'; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 60; i++) { g.strokeStyle = `rgba(255,255,255,${0.1 + Math.random() * 0.25})`; g.lineWidth = 1 + Math.random() * 2;
+      const x = Math.random() * sz, y = Math.random() * sz, r = 8 + Math.random() * 40; g.beginPath(); g.ellipse(x, y, r, r * 0.4, 0, 0, 7); g.stroke(); }
+  });
+  ripple.repeat.set(40, 40);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshPhongMaterial({ map: ripple, envMap: skyEnv, combine: THREE.MixOperation, reflectivity: 0.75, shininess: 120, specular: 0xffffff }));
+  water.rotation.x = -Math.PI / 2; water.position.set(0, 0.004, (Z0 + Z1) / 2); root.add(water); dream.push(water);
+  // the red striped walls (Darren 2026-12-20), now freestanding broken pieces with empty doorframes in the gaps
   const paper = canvasTex(256, (g, sz) => {
     g.fillStyle = '#b3121f'; g.fillRect(0, 0, sz, sz);
     for (let x = 0; x < sz; x += 32) { g.fillStyle = '#c81e2c'; g.fillRect(x, 0, 14, sz); g.fillStyle = 'rgba(255,200,200,0.18)'; g.fillRect(x + 15, 0, 2, sz); }
     for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(110,70,60,${Math.random() * 0.05})`; g.fillRect(Math.random() * sz, Math.random() * sz, 3, 3); }
   });
-  const wallMat = (w, h) => { const t = paper.clone(); t.needsUpdate = true; t.repeat.set(w / 2, h / 2); return new THREE.MeshLambertMaterial({ map: t }); };
-  const wall = (w, x, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), wallMat(w, H)); m.position.set(x, H / 2, z); m.rotation.y = ry; root.add(m); };
-  wall(Z0 - Z1, -HW, (Z0 + Z1) / 2, Math.PI / 2); wall(Z0 - Z1, HW, (Z0 + Z1) / 2, -Math.PI / 2); wall(HW * 2, 0, Z0, Math.PI);
   const dado = new THREE.MeshLambertMaterial({ color: 0xf6ecd9 });
-  for (const sx of [-1, 1]) { const d = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, Z0 - Z1), dado); d.position.set(sx * (HW - 0.03), 0.45, (Z0 + Z1) / 2); root.add(d); }
-  // ceiling with rows of humming fluorescent panels
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, Z0 - Z1), new THREE.MeshLambertMaterial({ color: 0xf2eee8 }));
-  ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H, (Z0 + Z1) / 2); root.add(ceil);
-  const panelMat = new THREE.MeshBasicMaterial({ color: 0xfffbf0 });
-  const panels = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.2, 2.4), panelMat, 3 * 6);
-  { let k = 0; const m4 = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 6; j++) panels.setMatrixAt(k++, m4.compose(new THREE.Vector3(-5 + i * 5, H - 0.02, Z0 - 3 - j * 6), q, new THREE.Vector3(1, 1, 1))); }
-  root.add(panels);
-  const T2 = 0.5;
-  colliders.push(new THREE.Box3(new THREE.Vector3(-HW - T2, -1, Z1 - T2), new THREE.Vector3(-HW, H + 1, Z0 + T2)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(HW, -1, Z1 - T2), new THREE.Vector3(HW + T2, H + 1, Z0 + T2)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(-HW, -1, Z0), new THREE.Vector3(HW, H + 1, Z0 + T2)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(-HW, -1, Z1 - T2), new THREE.Vector3(HW, H + 1, Z1)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(-HW, H, Z1), new THREE.Vector3(HW, H + 1, Z0)));
-  colliders.push(new THREE.Box3(new THREE.Vector3(-HW, -1, Z1), new THREE.Vector3(HW, 0, Z0)));
+  const frameMat = new THREE.MeshLambertMaterial({ color: 0xfbf6ee });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xfff6dc, fog: false, side: THREE.DoubleSide });
+  const T2 = 0.12;
+  const wallPiece = (x, z, len, h, alongX) => {
+    const t = paper.clone(); t.needsUpdate = true; t.repeat.set(len / 2, h / 2);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : T2, h, alongX ? T2 : len), new THREE.MeshLambertMaterial({ map: t }));
+    m.position.set(x, h / 2, z); root.add(m);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : T2 + 0.03, 0.9, alongX ? T2 + 0.03 : len), dado); d.position.set(x, 0.45, z); root.add(d);
+    colliders.push(new THREE.Box3().setFromObject(m));
+  };
+  const doorframe = (x, z, alongX, lit, y = 0, ry = null) => {   // an empty white doorframe; lit ones glow inside
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry !== null ? ry : (alongX ? 0 : Math.PI / 2); root.add(g);
+    for (const sx of [-0.55, 0.55]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 0.16), frameMat); p.position.set(sx, 1.1, 0); g.add(p); }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.1, 0.16), frameMat); top.position.y = 2.25; g.add(top);
+    if (lit) { const l = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.2), glowMat); l.position.y = 1.1; g.add(l); dream.push(l); }
+    return g;
+  };
+  // pieces along each side (with gaps), and across the back; heights jagged like they've been snapped off
+  for (const sx of [-1, 1]) {
+    let z = Z1, k = 0;
+    while (z < Z0 - 0.5) {
+      const len = Math.min(Z0 - z, 3 + rand() * 4);
+      wallPiece(sx * HW, z + len / 2, len, 1.6 + rand() * (H - 1.2), false);
+      z += len;
+      if (z < Z0 - 2) { doorframe(sx * HW, z + 1.1, false, k++ % 2 === 0); z += 2.2; }
+    }
+  }
+  for (const [x0, x1] of [[-HW, -3.2], [-1.1, 2.8], [5, HW]]) wallPiece((x0 + x1) / 2, Z0, x1 - x0, 1.8 + rand() * 2.4, true);
+  doorframe(-2.15, Z0, true, true); doorframe(3.9, Z0, true, false);
+  // lit doors floating out over the water, leading nowhere
+  for (let i = 0; i < 9; i++) {
+    const ang = i / 9 * Math.PI * 2 + 0.3, dist = 28 + rand() * 30;
+    const g = doorframe(Math.cos(ang) * dist, (Z0 + Z1) / 2 + Math.sin(ang) * dist, true, true, i % 3 === 0 ? 0 : 1.5 + rand() * 7, Math.PI / 2 - ang);
+    g.scale.setScalar(1.4 + rand());
+  }
+  // floor colliders: the room and the water floor around it, invisible edge far out in the haze
+  colliders.push(new THREE.Box3(new THREE.Vector3(-70, -1, -100), new THREE.Vector3(70, 0, 60)));
+  for (const [x0, z0, x1, z1] of [[-71, -101, -70, 61], [70, -101, 71, 61], [-71, -101, 71, -100], [-71, 60, 71, 61]])
+    colliders.push(new THREE.Box3(new THREE.Vector3(x0, -1, z0), new THREE.Vector3(x1, 40, z1)));
+  // drifting dust motes
+  const moteN = 400, moteGeo = new THREE.BufferGeometry(), moteP = new Float32Array(moteN * 3);
+  for (let i = 0; i < moteN; i++) { moteP[i * 3] = (rand() - 0.5) * 40; moteP[i * 3 + 1] = rand() * 6; moteP[i * 3 + 2] = (Z0 + Z1) / 2 + (rand() - 0.5) * 50; }
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(moteP, 3));
+  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xfff8f0, size: 0.05, transparent: true, opacity: 0.8, depthWrite: false }));
+  root.add(motes); dream.push(motes);
   // the stage: low platform, red folded curtains, a banner
   const SZ = Z1 + 7;
   const stage = new THREE.Mesh(new THREE.BoxGeometry(HW * 2, 0.35, SZ - Z1), new THREE.MeshLambertMaterial({ color: 0x8a5a3c }));
@@ -2610,7 +2677,7 @@ function buildPartyLevel() {
     g.fillStyle = gr; g.fillRect(0, 0, sz, sz);
   });
   folds.repeat.set(10, 1);
-  const curtain = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, H), new THREE.MeshLambertMaterial({ map: folds }));
+  const curtain = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, H), new THREE.MeshLambertMaterial({ map: folds, side: THREE.DoubleSide }));
   curtain.position.set(0, H / 2, Z1 + 0.05); root.add(curtain);
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.0), new THREE.MeshLambertMaterial({ map: canvasTexWH(1024, 148, (g, w0, h0) => {
     g.fillStyle = '#fff4c9'; g.fillRect(0, 0, w0, h0);
@@ -2711,12 +2778,15 @@ function buildPartyLevel() {
   })();
   const chairPos = [];
   for (let r = 0; r < 6; r++) for (const x of [-5.5, -3.8, -2.1, 2.1, 3.8, 5.5]) chairPos.push(new THREE.Vector3(x + (rand() - 0.5) * 0.3, 0, -6 - r * 2.4 + (rand() - 0.5) * 0.3));
+  const floorChairs = chairPos.length;
+  for (let i = 0; i < 18; i++) chairPos.push(new THREE.Vector3((rand() - 0.5) * 50, 1.2 + rand() * 6, (Z0 + Z1) / 2 + (rand() - 0.5) * 60));   // floating chairs
+  const chairBaseY = chairPos.map((p) => p.y);
   const chairs = new THREE.InstancedMesh(frameGeo, new THREE.MeshPhongMaterial({ map: steelTex, specular: 0xd8dce2, shininess: 90, envMap: steelEnv, combine: THREE.MixOperation, reflectivity: 0.35 }), chairPos.length);
   const chairWood = new THREE.InstancedMesh(woodGeo, new THREE.MeshLambertMaterial({ map: fabricTex }), chairPos.length);
   const chairYaw = chairPos.map(() => (rand() - 0.5) * 0.12);
   const _cm = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _yAx = new THREE.Vector3(0, 1, 0);
   const setChair = (i) => { _cm.compose(chairPos[i], _cq.setFromAxisAngle(_yAx, chairYaw[i]), _one); chairs.setMatrixAt(i, _cm); chairWood.setMatrixAt(i, _cm); };
-  chairPos.forEach((p, i) => { setChair(i); colliders.push(new THREE.Box3(new THREE.Vector3(p.x - 0.25, 0, p.z - 0.25), new THREE.Vector3(p.x + 0.25, 0.48, p.z + 0.25))); });
+  chairPos.forEach((p, i) => { setChair(i); if (i < floorChairs) colliders.push(new THREE.Box3(new THREE.Vector3(p.x - 0.25, 0, p.z - 0.25), new THREE.Vector3(p.x + 0.25, 0.48, p.z + 0.25))); });
   root.add(chairs, chairWood);
   // the cake: three pink tiers with cream piping and 8 candles
   const CAKE = new THREE.Vector3(0, 0.35, Z1 + 3.5);
@@ -2789,6 +2859,11 @@ function buildPartyLevel() {
   L.cake = CAKE;
   L.update = (dt, time) => {
     lt8 += dt;
+    // dream drift: ripples, motes, floating chairs bobbing
+    ripple.offset.set(time * 0.004, time * 0.0025);
+    { const a = moteGeo.attributes.position; for (let i = 0; i < moteN; i++) { let y = a.getY(i) + dt * 0.08; if (y > 6) y = 0; a.setY(i, y); a.setX(i, a.getX(i) + Math.sin(time * 0.3 + i) * dt * 0.05); } a.needsUpdate = true; }
+    for (let i = floorChairs; i < chairPos.length; i++) { chairPos[i].y = chairBaseY[i] + Math.sin(time * 0.4 + i) * 0.35; setChair(i); }
+    chairs.instanceMatrix.needsUpdate = true; chairWood.instanceMatrix.needsUpdate = true;
     camera.getWorldPosition(_h8); camera.getWorldDirection(_f8);
     // typing
     if (!typed) {
@@ -2857,7 +2932,7 @@ function buildPartyLevel() {
       if (outAt < 0 && w > 0.4 + 8 * 0.35 + 0.6) {
         // blackout: every light dies, only the balloons' smiling faces are left
         outAt = lt8;
-        panelMat.color.set(0x000000); candleLight.intensity = 0;
+        for (const d of dream) d.visible = false; candleLight.intensity = 0;
         hemi.intensity = 0; sun.intensity = 0; L.hemiBase = 0;
         scene.background.set(0x000000); scene.fog.color.set(0x000000);
         balloonMat.emissiveIntensity = 0; for (const b of balloons) b.face.visible = true;
@@ -2883,8 +2958,8 @@ function buildPartyLevel() {
   L.wrap = () => {}; L.placeMonsterFar = () => {}; L.clampMonster = (p) => p;
   L.dispose = () => { typer.visible = false; };
   L.env = () => {
-    scene.background = new THREE.Color(0x3a0c10);
-    scene.fog = new THREE.Fog(0x5a1a1e, 14, 50);
+    scene.background = new THREE.Color(0xf8d6e6);
+    scene.fog = new THREE.Fog(0xf3d2e6, 25, 150);
     hemi.color.set(0xfff3ea); hemi.groundColor.set(0xb05060);
     L.hemiBase = 1.45;
     sun.color.set(0xfff1e0); sun.intensity = 0.6; sun.castShadow = false;
@@ -4221,7 +4296,7 @@ function stepOwnArms() {
   const rx = -_of.z, rz = _of.x;                      // your right, flat on the ground
   for (const h of hands) {
     const arm = ownArms[hands.indexOf(h)];
-    const show = (vr || h.forceShow) && h.has;
+    const show = !!((vr || h.forceShow) && h.has);   // (a bare null here left an arm standing at the origin on desktop)
     arm.group.visible = show;
     if (!show) continue;
     const side = h.handedness === 'left' ? -1 : h.handedness === 'right' ? 1 : (hands.indexOf(h) ? 1 : -1);
@@ -4328,7 +4403,7 @@ class Remote {
         m.position.set(i ? 0.26 : -0.26, -0.47, -0.16).applyEuler(a.body.rotation).add(a.body.position);
         return;
       }
-      _np.copy(h).add(wrapOff).sub(this.abs).add(this.head);    // keep hands with the head after wrapping
+      _np.copy(h).add(wrapOff); wrapNear(_np, this.head);       // the copy of each hand nearest their head, so a loop never tears the arms off
       if (m.position.distanceTo(_np) > 2) m.position.copy(_np); else m.position.lerp(_np, k);
     });
     a.reach(0); a.reach(1);
