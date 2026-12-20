@@ -1987,6 +1987,124 @@ function buildBenchLevel() {
       sprouts.push({ g, r, at: 0, delay: r * 0.32 + sr() * 1.5, wob: sr() * 6 });
     }
   }
+  // Darren's big special flower: his sunflower with a green eye (assets/bench_sunflower.png), standing far off in the
+  // dark. Touching it is the way out of level 6.
+  const fa = rand() * Math.PI * 2, fr = 52 + rand() * 10;
+  const flower = new THREE.Group();
+  {
+    const fx = seat.x + Math.cos(fa) * fr, fz = seat.z + Math.sin(fa) * fr;
+    flower.position.set(fx, benchHeight(fx, fz) - 0.02, fz);
+    const t = photo('bench_sunflower.png'); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    const head = new THREE.Mesh(quadGeo, new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.45, side: THREE.DoubleSide, fog: false }));
+    head.scale.set(3.2, 3.2 * 524 / 520, 1); head.position.y = 4.4;
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 3.2, 8), stemMat); st.position.y = 1.6;
+    for (const sx of [-1, 1]) {      // two big leaves
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 6), stemMat);
+      leaf.scale.set(1.2, 0.12, 0.45); leaf.position.set(sx * 0.55, 1.2 + (sx > 0 ? 0.5 : 0), 0); leaf.rotation.z = sx * 0.4;
+      flower.add(leaf);
+    }
+    flower.add(st, head);
+    flower.userData.head = head;
+    flower.visible = false; flower.scale.setScalar(0.001);
+    root.add(flower);
+  }
+  L.flower = flower;
+
+  // Darren's monster: a copy of the player's monkey with its textures all mixed up, running at you on its knuckles
+  // from 4 s after the sky goes black until you touch the special flower. Built when it's needed.
+  let mon = null, monSpeed = 3, monStep = 0, monPhase = 0;
+  const makeMixedMonkey = () => {
+    const srcs = [FUR_TEX.image, ...monkeyFaces.map((f) => f.image)];
+    const mixed = canvasTex(256, (g, sz) => {
+      g.fillStyle = '#4a2814'; g.fillRect(0, 0, sz, sz);
+      for (let i = 0; i < 90; i++) {                  // torn patches of fur and faces pasted at odd sizes and colours
+        const src = srcs[Math.floor(Math.random() * srcs.length)];
+        const w = 24 + Math.random() * 90, h = 24 + Math.random() * 90;
+        g.save();
+        g.translate(Math.random() * sz, Math.random() * sz); g.rotate((Math.random() - 0.5) * 3);
+        g.filter = ['none', 'none', 'invert(1)', 'hue-rotate(140deg) saturate(2)', 'contrast(2.5)', 'grayscale(1)', 'sepia(1) saturate(4)'][Math.floor(Math.random() * 7)];
+        g.drawImage(src, Math.random() * 180, Math.random() * 180, 76, 76, -w / 2, -h / 2, w, h);
+        g.restore();
+      }
+    });
+    const face = canvasTex(256, (g, sz) => {     // its face cut into strips and slid out of line
+      const src = monkeyFaces[3].image;
+      for (let y = 0; y < sz; y += 16) g.drawImage(src, 0, y, sz, 16, (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 8, sz, 16);
+    }, false);
+    const av = makeAvatar(0);
+    const mixMat = new THREE.MeshLambertMaterial({ map: mixed });
+    const mixArm = new THREE.MeshLambertMaterial({ map: mixed.clone() }); mixArm.map.repeat.set(1, 3);
+    for (const part of [av.head, av.body, ...av.hands, ...av.arms]) {
+      part.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.material.map && monkeyFaces.includes(o.material.map)) { o.material.map = face; o.material.needsUpdate = true; return; }
+        o.material = av.arms.includes(part) && o.geometry.type === 'CylinderGeometry' ? mixArm : mixMat;
+      });
+    }
+    for (const part of [av.head, av.body, ...av.hands, ...av.arms]) part.visible = true;
+    return av;
+  };
+  const _mf = new THREE.Vector3(), _mside = new THREE.Vector3();
+  const stepMon = (dt, t) => {
+    if (!mon) {
+      mon = makeMixedMonkey();
+      camera.getWorldPosition(_cp);
+      const a = Math.atan2(_cp.z - flower.position.z, _cp.x - flower.position.x) + (rand() - 0.5) * 1.2;   // behind you, away from the flower
+      const x = _cp.x + Math.cos(a) * 38, z = _cp.z + Math.sin(a) * 38;
+      mon.head.position.set(x, benchHeight(x, z) + 0.55, z);
+      L.mon = mon;
+    }
+    if (t < 4 || state !== 'playing') return;
+    camera.getWorldPosition(_cp);
+    const hp = mon.head.position;
+    _mf.set(_cp.x - hp.x, 0, _cp.z - hp.z);
+    const dist = _mf.length(); _mf.divideScalar(dist || 1);
+    monSpeed = Math.min(6.5, 3 + (t - 4) * 0.06);               // gets faster the longer it chases
+    const stepLen = Math.min(dist, monSpeed * dt);
+    hp.x += _mf.x * stepLen; hp.z += _mf.z * stepLen;
+    monPhase += dt * monSpeed * 2.2;
+    hp.y = benchHeight(hp.x, hp.z) + 0.55 + Math.abs(Math.sin(monPhase)) * 0.08;
+    mon.body.position.copy(hp);
+    mon.body.rotation.set(0.25, Math.atan2(-_mf.x, -_mf.z), 0);
+    mon.head.rotation.set(0, Math.atan2(-_mf.x, -_mf.z), Math.sin(monPhase * 0.5) * 0.35);   // head lolls side to side
+    _mside.set(-_mf.z, 0, _mf.x);
+    mon.hands.forEach((hnd, i) => {                                    // knuckle-running: hands swing in turn
+      const ph = monPhase + i * Math.PI, sd = i ? 1 : -1;
+      const fx = hp.x + _mside.x * 0.24 * sd + _mf.x * Math.sin(ph) * 0.32, fz = hp.z + _mside.z * 0.24 * sd + _mf.z * Math.sin(ph) * 0.32;
+      hnd.position.set(fx, benchHeight(fx, fz) + 0.06 + Math.max(0, Math.cos(ph)) * 0.18, fz);
+    });
+    mon.reach(0); mon.reach(1);
+    monStep -= dt;
+    if (monStep <= 0) { monStep = 0.32; if (dist < 25) sfx.step(hp); }
+    if (dist < 0.75 && Math.abs(_cp.y - hp.y) < 1.5) {
+      L.monster = { group: mon.head, scareY: 0 };                      // for the catch scene only
+      caught();
+    }
+  };
+  // caught by it: a scream, its scrambled face in yours, then black, and you start level 6 again (my guess)
+  L.caughtNext = 'bench';
+  L.onCaught = () => { sfx.screamClip(); };
+  L.stepCaught = (t) => {
+    if (mon) {   // face to face with you
+      camera.getWorldDirection(_mf);
+      mon.head.rotation.set(0, Math.atan2(_mf.x, _mf.z), Math.sin(t * 9) * 0.25);
+      mon.body.position.copy(mon.head.position); mon.body.rotation.set(0, mon.head.rotation.y, 0);
+    }
+    fade.material.color.set(0x000000);
+    fade.material.opacity = clamp((t - 1.2) / 0.5, 0, 1);
+  };
+  const stepFlower = (t) => {
+    const u = clamp(t / 2.2, 0, 1);
+    flower.visible = true;
+    flower.scale.setScalar(Math.max(0.001, u >= 1 ? 1 + Math.sin(lt6 * 1.6) * 0.03 : 1 + 2.7 * Math.pow(u - 1, 3) + 1.7 * Math.pow(u - 1, 2)));
+    camera.getWorldPosition(_cp);
+    flower.rotation.y = Math.atan2(_cp.x - flower.position.x, _cp.z - flower.position.z);
+    if (state !== 'playing' || u < 1) return;
+    let at = Math.hypot(_cp.x - flower.position.x, _cp.z - flower.position.z) < 1.4;
+    for (const h of hands) if (h.has && handWorld(h, _st).distanceTo(flower.position) < 3.5 && Math.hypot(_st.x - flower.position.x, _st.z - flower.position.z) < 0.9) at = true;
+    if (at) finishLevel();
+  };
+
   const _cp = new THREE.Vector3();
   let blackAt = -1;
   const stepSprouts = () => {
@@ -2022,7 +2140,7 @@ function buildBenchLevel() {
       sun.intensity = sunBase6 * (1 - 0.85 * k);
       grassMat.color.copy(grassCol).multiplyScalar(1 - 0.4 * k);
       if (k < 1) { rig.position.copy(holdPos); velocity.set(0, 0, 0); }   // held on the bench while the sky drains
-      else { if (blackAt < 0) blackAt = lt6; stepSprouts(); }
+      else { if (blackAt < 0) blackAt = lt6; stepSprouts(); stepFlower(lt6 - blackAt); stepMon(dt, lt6 - blackAt); }
     }
     if (done) return;
     tt += dt;
@@ -2039,7 +2157,7 @@ function buildBenchLevel() {
     if (key !== shown) { shown = key; drawTyped(MSG.slice(0, Math.max(0, n)), cursor); if (tt < typeEnd || tt > holdEnd) sfx.tap(0.3); }
     if (tt > backEnd) { done = true; typer.visible = false; }
   };
-  L.dispose = () => { typer.visible = false; if (stopMusic) stopMusic(); };
+  L.dispose = () => { typer.visible = false; if (stopMusic) stopMusic(); if (mon) mon.remove(); L.monster = null; };
   L.env = () => {
     scene.background = new THREE.Color(0x8fc3ef);
     scene.fog = new THREE.Fog(0xdbe9f5, 90, 280);
