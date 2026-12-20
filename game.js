@@ -15,7 +15,7 @@ const T = {
   groundFriction: 7.0,
   headRadius: 0.18,
   bodyRadius: 0.22,
-  armScale: 0.5,           // how far your hands reach up/down from your head is shrunk to monkey size (see mapHand)
+  playerScale: 0.5,        // in VR you are a half-size monkey: your whole real body (head AND hands) is scaled together (see mapHand)
   bodyDrop: 0.3,           // body sphere sits this far under the head: eyes end up ~0.52 m off the ground (Darren: lower)
   snapTurn: Math.PI / 6,
   memories: 5,
@@ -2638,32 +2638,23 @@ function buildPartyLevel() {
     }
   }
   root.add(flags);
-  // the folding chairs (Darren 2026-12-20: more real, with texture): steel-tube frame + worn wooden seat and
-  // curved backrest, as two instanced meshes (frame and wood) that share each chair's matrix. Sitter faces -z.
-  const steelTex = canvasTex(128, (g, sz) => {          // brushed steel: fine streaks, scuffs and rust specks
-    g.fillStyle = '#9a9ca2'; g.fillRect(0, 0, sz, sz);
-    for (let i = 0; i < 260; i++) { const v = 130 + Math.random() * 70 | 0; g.fillStyle = `rgba(${v},${v},${v + 6},0.35)`; g.fillRect(0, Math.random() * sz, sz, 1); }
-    for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(40,38,40,${Math.random() * 0.4})`; g.fillRect(Math.random() * sz, Math.random() * sz, 1 + Math.random() * 6, 1); }
-    for (let i = 0; i < 25; i++) { g.fillStyle = `rgba(120,60,30,${0.2 + Math.random() * 0.3})`; g.beginPath(); g.arc(Math.random() * sz, Math.random() * sz, Math.random() * 2.5, 0, 7); g.fill(); }
+  // the folding chairs (Darren 2026-12-20: like his picture): grey painted steel-tube frame with a grey padded fabric
+  // seat and backrest, as two instanced meshes (frame and padding) that share each chair's matrix. Sitter faces -z.
+  const steelTex = canvasTex(128, (g, sz) => {          // grey powder-coated steel: soft mottling and a few scuffs
+    g.fillStyle = '#8d9196'; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 400; i++) { const v = 125 + Math.random() * 40 | 0; g.fillStyle = `rgba(${v},${v + 3},${v + 7},0.25)`; g.fillRect(Math.random() * sz, Math.random() * sz, 2, 2); }
+    for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(60,60,64,${Math.random() * 0.35})`; g.fillRect(Math.random() * sz, Math.random() * sz, 1 + Math.random() * 5, 1); }
   });
-  const woodTex = canvasTex(256, (g, sz) => {           // varnished plywood, grain running front to back, worn edges
-    g.fillStyle = '#8a5a34'; g.fillRect(0, 0, sz, sz);
-    for (let i = 0; i < 90; i++) {
-      const x0 = Math.random() * sz, w = 1 + Math.random() * 4, d = Math.random() < 0.5 ? 0 : 1;
-      g.strokeStyle = d ? `rgba(60,32,14,${0.15 + Math.random() * 0.3})` : `rgba(190,130,80,${0.1 + Math.random() * 0.2})`;
-      g.lineWidth = w; g.beginPath(); g.moveTo(x0, 0);
-      for (let y = 0; y <= sz; y += 16) g.lineTo(x0 + Math.sin(y * 0.03 + i) * 3 + Math.sin(y * 0.11 + i * 2) * 1.5, y);
-      g.stroke();
-    }
-    for (let k = 0; k < 3; k++) { const x = Math.random() * sz, y = Math.random() * sz; g.strokeStyle = 'rgba(55,28,12,0.45)'; g.lineWidth = 2;
-      for (let r = 3; r < 16; r += 4) { g.beginPath(); g.ellipse(x, y, r * 0.6, r * 1.6, 0, 0, 7); g.stroke(); } }
-    const e = g.createLinearGradient(0, 0, sz, 0); e.addColorStop(0, 'rgba(230,200,160,0.35)'); e.addColorStop(0.08, 'rgba(0,0,0,0)'); e.addColorStop(0.92, 'rgba(0,0,0,0)'); e.addColorStop(1, 'rgba(230,200,160,0.35)');
-    g.fillStyle = e; g.fillRect(0, 0, sz, sz);
-    for (let i = 0; i < 40; i++) { g.strokeStyle = `rgba(250,225,190,${Math.random() * 0.3})`; g.lineWidth = 1; const x = Math.random() * sz, y = Math.random() * sz; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 30, y + (Math.random() - 0.5) * 8); g.stroke(); }
-  }, false);
+  const fabricTex = canvasTex(128, (g, sz) => {         // grey woven upholstery: fine crossing threads, a little fuzz
+    g.fillStyle = '#8e9093'; g.fillRect(0, 0, sz, sz);
+    for (let y = 0; y < sz; y += 2) { g.fillStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.05})`; g.fillRect(0, y, sz, 1); }
+    for (let x = 0; x < sz; x += 2) { g.fillStyle = `rgba(0,0,0,${0.04 + Math.random() * 0.05})`; g.fillRect(x, 0, 1, sz); }
+    for (let i = 0; i < 1500; i++) { const v = Math.random() < 0.5 ? 0 : 255; g.fillStyle = `rgba(${v},${v},${v},${Math.random() * 0.08})`; g.fillRect(Math.random() * sz, Math.random() * sz, 1, 1); }
+  });
+  fabricTex.repeat.set(6, 6);
   const { frameGeo, woodGeo } = (() => {
     const up = new THREE.Vector3(0, 1, 0);
-    const tube = (a, b, r = 0.011) => {                 // steel tube from a to b
+    const tube = (a, b, r = 0.012) => {                 // steel tube from a to b
       const d = new THREE.Vector3().subVectors(b, a), len = d.length();
       const m = new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(up, d.normalize()), new THREE.Vector3(1, 1, 1));
       return [new THREE.CylinderGeometry(r, r, len, 10, 1, true), m];
@@ -2672,35 +2663,42 @@ function buildPartyLevel() {
     const f = [];
     for (const sx of [-1, 1]) {
       const x = sx * 0.215;
-      f.push(tube(V(x, 0, -0.23), V(x, 0.45, -0.19)));                          // front leg up to the seat
-      f.push(tube(V(x, 0, 0.27), V(x, 0.45, 0.2)));                             // back leg, splayed behind
-      f.push(tube(V(x, 0.45, 0.2), V(x, 0.88, 0.26)));                          // upright carrying the backrest, leaning back
-      f.push(tube(V(x, 0.44, -0.2), V(x, 0.44, 0.2), 0.013));                   // seat side rail
-      f.push([new THREE.CylinderGeometry(0.016, 0.016, 0.02, 10), new THREE.Matrix4().makeTranslation(x, 0.01, -0.23)]);  // rubber feet
-      f.push([new THREE.CylinderGeometry(0.016, 0.016, 0.02, 10), new THREE.Matrix4().makeTranslation(x, 0.01, 0.27)]);
-      f.push([new THREE.SphereGeometry(0.012, 8, 6), new THREE.Matrix4().makeTranslation(x, 0.88, 0.26)]);           // tube end caps
+      // the long tube: from the floor at the front, up past the seat, to the top of the backrest
+      f.push(tube(V(x, 0, -0.22), V(x, 0.45, 0.1)));
+      f.push(tube(V(x, 0.45, 0.1), V(x, 0.9, 0.2)));
+      f.push([new THREE.SphereGeometry(0.012, 8, 6), new THREE.Matrix4().makeTranslation(x, 0.45, 0.1)]);
+      // the rear leg: from under the seat out to the floor behind
+      f.push(tube(V(x * 0.93, 0.42, -0.12), V(x * 0.93, 0, 0.3)));
+      f.push(tube(V(x * 0.93, 0.42, -0.12), V(x * 0.93, 0.42, -0.2), 0.01));   // seat hinge bracket
+      f.push([new THREE.CylinderGeometry(0.015, 0.015, 0.02, 10), new THREE.Matrix4().makeTranslation(x, 0.01, -0.22)]);   // plastic feet
+      f.push([new THREE.CylinderGeometry(0.015, 0.015, 0.02, 10), new THREE.Matrix4().makeTranslation(x * 0.93, 0.01, 0.3)]);
+      f.push([new THREE.SphereGeometry(0.012, 8, 6), new THREE.Matrix4().makeTranslation(x, 0.9, 0.2)]);                 // tube end caps
     }
-    f.push(tube(V(-0.215, 0.1, -0.22), V(0.215, 0.1, -0.22), 0.009));            // footrest bar
-    f.push(tube(V(-0.215, 0.12, 0.25), V(0.215, 0.12, 0.25), 0.009));            // back cross bar
-    f.push(tube(V(-0.215, 0.44, -0.2), V(0.215, 0.44, -0.2), 0.011));            // seat front rail
-    // seat: rounded-corner plywood board; backrest: a curved slat
-    const sh = new THREE.Shape(), w = 0.46, d = 0.44, rr = 0.05;
-    sh.moveTo(-w / 2 + rr, -d / 2); sh.lineTo(w / 2 - rr, -d / 2); sh.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + rr); sh.lineTo(w / 2, d / 2 - rr);
-    sh.quadraticCurveTo(w / 2, d / 2, w / 2 - rr, d / 2); sh.lineTo(-w / 2 + rr, d / 2); sh.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - rr); sh.lineTo(-w / 2, -d / 2 + rr); sh.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + rr, -d / 2);
-    const seat = new THREE.ExtrudeGeometry(sh, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 2, curveSegments: 4 });
-    { const uv = seat.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / w + 0.5, uv.getY(i) / d + 0.5); }
-    const back = new THREE.BoxGeometry(0.47, 0.17, 0.018, 12, 1, 1);
-    { const p = back.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) + x * x * 0.45); } back.computeVertexNormals(); }
+    f.push(tube(V(-0.215, 0.1, -0.175), V(0.215, 0.1, -0.175), 0.009));          // front cross brace
+    f.push(tube(V(-0.2, 0.09, 0.235), V(0.2, 0.09, 0.235), 0.009));              // rear cross brace
+    f.push(tube(V(-0.2, 0.42, -0.12), V(0.2, 0.42, -0.12), 0.009));              // under-seat bar
+    // padded seat cushion and padded, slightly curved backrest
+    const pad = (w, d, t, rr) => {
+      const sh = new THREE.Shape();
+      sh.moveTo(-w / 2 + rr, -d / 2); sh.lineTo(w / 2 - rr, -d / 2); sh.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + rr); sh.lineTo(w / 2, d / 2 - rr);
+      sh.quadraticCurveTo(w / 2, d / 2, w / 2 - rr, d / 2); sh.lineTo(-w / 2 + rr, d / 2); sh.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - rr); sh.lineTo(-w / 2, -d / 2 + rr); sh.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + rr, -d / 2);
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.014, bevelSegments: 3, curveSegments: 5 });
+      const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / w + 0.5, uv.getY(i) / d + 0.5);
+      return geo;
+    };
+    const seat = pad(0.42, 0.4, 0.02, 0.06);
+    const back = pad(0.43, 0.2, 0.012, 0.05);
+    { const p = back.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) - x * x * 0.35); } back.computeVertexNormals(); }
     const wood = [
-      [seat, new THREE.Matrix4().makeRotationX(-Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, 0.455, 0))],
-      [back, new THREE.Matrix4().makeRotationX(-0.14).premultiply(new THREE.Matrix4().makeTranslation(0, 0.77, 0.235))],
+      [seat, new THREE.Matrix4().makeRotationX(-Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, 0.445, -0.02))],
+      [back, new THREE.Matrix4().makeRotationX(Math.PI - 0.22).premultiply(new THREE.Matrix4().makeTranslation(0, 0.78, 0.195))],
     ];
     return { frameGeo: mergeGeos(f), woodGeo: mergeGeos(wood) };
   })();
   const chairPos = [];
   for (let r = 0; r < 6; r++) for (const x of [-5.5, -3.8, -2.1, 2.1, 3.8, 5.5]) chairPos.push(new THREE.Vector3(x + (rand() - 0.5) * 0.3, 0, -6 - r * 2.4 + (rand() - 0.5) * 0.3));
-  const chairs = new THREE.InstancedMesh(frameGeo, new THREE.MeshPhongMaterial({ map: steelTex, color: 0xc8c8cc, specular: 0x9a9aa0, shininess: 70 }), chairPos.length);
-  const chairWood = new THREE.InstancedMesh(woodGeo, new THREE.MeshPhongMaterial({ map: woodTex, specular: 0x3a2a1c, shininess: 30 }), chairPos.length);
+  const chairs = new THREE.InstancedMesh(frameGeo, new THREE.MeshPhongMaterial({ map: steelTex, specular: 0x55585c, shininess: 40 }), chairPos.length);
+  const chairWood = new THREE.InstancedMesh(woodGeo, new THREE.MeshLambertMaterial({ map: fabricTex }), chairPos.length);
   const chairYaw = chairPos.map(() => (rand() - 0.5) * 0.12);
   const _cm = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _yAx = new THREE.Vector3(0, 1, 0);
   const setChair = (i) => { _cm.compose(chairPos[i], _cq.setFromAxisAngle(_yAx, chairYaw[i]), _one); chairs.setMatrixAt(i, _cm); chairWood.setMatrixAt(i, _cm); };
@@ -3035,7 +3033,7 @@ const hands = [0, 1].map((i) => {
   const grip = renderer.xr.getControllerGrip(i);
   rig.add(grip);
   const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), new THREE.MeshLambertMaterial({ color: 0xe0b98c }));   // monkey hands
-  mitt.scale.set(1, 0.7, 1.35);
+  mitt.scale.set(1, 0.7, 1.35);   // (multiplied by 1 / playerScale in VR so the hands keep their size in the world)
   grip.add(mitt);
   const h = {
     grip, mitt, has: false, gamepad: null, handedness: '',
@@ -3269,15 +3267,14 @@ const _move = new THREE.Vector3(), _d = new THREE.Vector3(), _corr = new THREE.V
 const _head = new THREE.Vector3(), _body = new THREE.Vector3(), _tmp = new THREE.Vector3();
 let grounded = false;
 
-// The monkey's eyes are only ~0.52 m off the ground, but your real hands hang ~0.8 m below your real head, so 1:1 hands
-// sat inside the ground and kept getting caught and dragged down (Darren). The in-game hand is your real hand's offset
-// from your head with its up/down part scaled to monkey size, so relaxed hands hang just above the grass and you reach
-// down to push. Sideways and forward/back stay 1:1, so sweeping along the ground moves you exactly as before.
+// The monkey's eyes are only ~0.52 m off the ground. In VR the whole rig (your head and both controllers) is scaled by
+// T.playerScale, so you are a small monkey: the ground sits about where your real hands reach with your arms hanging,
+// and your hands are drawn exactly where your controllers are. (Darren 2026-12-20: an earlier fix that only squashed the
+// hands' up/down reach drew the hands away from the controllers and made the floor hard to reach.)
+// h.local is the hand in rig space (unscaled real metres); handWorld applies the rig's scale.
 const _mh = new THREE.Vector3(), _mq = new THREE.Quaternion();
 function mapHand(h, out) {
-  out.copy(h.grip.position).sub(camera.position);
-  out.y *= T.armScale;
-  return out.add(camera.position);
+  return out.copy(h.grip.position);
 }
 // draw the mitt where the scaled hand is (it hangs off the controller, so move it into the controller's own space)
 function placeMitt(h) {
@@ -3286,7 +3283,7 @@ function placeMitt(h) {
   if (h.hud) h.hud.mesh.position.set(0, 0.05, 0.05).add(_mh);
 }
 function handWorld(h, out) {
-  return out.copy(h.local).applyQuaternion(rig.quaternion).add(rig.position);
+  return out.copy(h.local).multiplyScalar(rig.scale.x).applyQuaternion(rig.quaternion).add(rig.position);
 }
 
 // Hand push locomotion. Exported on window for the test harness.
@@ -3298,7 +3295,7 @@ function stepHands(dt) {
     mapHand(h, h.local);
     if (h.stuck) {
       // how far the real hand moved this frame, in world space
-      _d.copy(h.local).sub(h.prevLocal).applyQuaternion(rig.quaternion);
+      _d.copy(h.local).sub(h.prevLocal).multiplyScalar(rig.scale.x).applyQuaternion(rig.quaternion);
       const away = _d.dot(h.normal);
       if (away > 0) _d.addScaledVector(h.normal, -away); // lifting off never drags you
       _move.sub(_d);
@@ -3310,7 +3307,7 @@ function stepHands(dt) {
         n++;
         h.stuck = true;
         h.normal.copy(_nrm);
-        const speed = velocity.length() + _d.copy(h.local).sub(h.prevLocal).length() / dt;
+        const speed = velocity.length() + _d.copy(h.local).sub(h.prevLocal).length() * rig.scale.x / dt;
         haptic(h, 0.15 + speed * 0.08, 25);
         sfx.tap(speed, h.world);
       }
@@ -3342,7 +3339,7 @@ function stepHands(dt) {
     if (!collideSphere(h.world, T.handRadius + T.releaseMargin, _corr)) {
       h.stuck = false;
       if (!hands.some((o) => o.stuck)) {
-        if (velocity.y > 0) velocity.y /= T.armScale;    // up/down hand moves are scaled, so jumps get it back
+        velocity.divideScalar(rig.scale.x);              // hand moves are scaled down with you, so flings get the speed back
         velocity.multiplyScalar(T.flingBoost);
         if (velocity.length() > T.maxSpeed) velocity.setLength(T.maxSpeed);
       }
@@ -4517,6 +4514,12 @@ for (const b of document.querySelectorAll('.backBtn')) b.addEventListener('click
   showPanel(['modePanel']);
 });
 
+function setPlayerScale(k) {
+  rig.scale.setScalar(k);
+  for (const h of hands) h.mitt.scale.set(1 / k, 0.7 / k, 1.35 / k);
+  rig.updateMatrixWorld(true);
+}
+
 function startXR() {
   sfx.init();
   navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] })
@@ -4526,9 +4529,10 @@ function startXR() {
       await renderer.xr.setSession(session);
       desktop = false;
       camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
+      setPlayerScale(T.playerScale);
       menu.style.display = 'none';
       resetGame();
-      session.addEventListener('end', () => { state = 'menu'; menu.style.display = 'flex'; });
+      session.addEventListener('end', () => { state = 'menu'; menu.style.display = 'flex'; setPlayerScale(1); });
     })
     .catch((err) => { vrBtn.textContent = 'VR FAILED: ' + err.message; });
 }
@@ -4546,6 +4550,7 @@ vrBtn.addEventListener('click', startXR);
 function startDesktop(withAudio = true) {
   if (withAudio) sfx.init();
   desktop = true;
+  setPlayerScale(1);
   for (const h of hands) h.mitt.visible = false;
   camera.position.set(0, 0.95, 0);
   menu.style.display = 'none';
@@ -4561,5 +4566,5 @@ deskBtn.addEventListener('click', () => startDesktop(true));
 window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
   stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, stepOwnArms, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; }, setView: (y, p) => { yaw = y; pitch = p; },
-  get L() { return L; }, get state() { return state; }, get found() { return found; } };
+  setPlayerScale, get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);
