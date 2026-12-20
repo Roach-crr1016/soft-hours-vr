@@ -2690,21 +2690,23 @@ function buildPartyLevel() {
     g.beginPath(); g.ellipse(44, 52, 7, 11, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(84, 52, 7, 11, 0, 0, 7); g.fill();
     g.lineWidth = 6; g.lineCap = 'round'; g.strokeStyle = '#fff4f4'; g.beginPath(); g.arc(64, 70, 30, 0.2, Math.PI - 0.2); g.stroke();
   }, false);
-  const balloonGeo = new THREE.SphereGeometry(0.34, 18, 14); balloonGeo.scale(1, 1.2, 1);
-  const strGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -0.4, 0), new THREE.Vector3(0.03, -1.0, 0), new THREE.Vector3(-0.02, -1.6, 0)]);
+  // Darren 2026-12-20: the balloons are his picture of a yellow smiley foil balloon (cut-out PNG), turned to face you
+  const balloonTex = photo('party_balloon.png'); balloonTex.wrapS = balloonTex.wrapT = THREE.ClampToEdgeWrapping;
+  const balloonGeo = new THREE.PlaneGeometry(0.75, 0.75 * 220 / 189);
+  const balloonMat = new THREE.MeshLambertMaterial({ map: balloonTex, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: balloonTex, emissiveIntensity: 0.15 });
+  const strGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -0.46, 0), new THREE.Vector3(0.03, -1.0, 0), new THREE.Vector3(-0.02, -1.6, 0)]);
   const strMat = new THREE.LineBasicMaterial({ color: 0xeeeeee });
   const balloons = [];
-  const bcols = [0xff8fb4, 0x8fd0ff, 0xffe17a, 0x9be89a, 0xc9a2ff, 0xff9f7a];
   for (let i = 0; i < 20; i++) {
     const follow = i < 8;
     const g = new THREE.Group();
-    const body = new THREE.Mesh(balloonGeo, new THREE.MeshLambertMaterial({ color: bcols[i % bcols.length], emissive: bcols[i % bcols.length], emissiveIntensity: 0.15 }));
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), faceMat); face.position.z = 0.35; face.position.y = 0.04;
+    const body = new THREE.Mesh(balloonGeo, balloonMat);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), faceMat); face.position.z = 0.01; face.position.y = 0.03; face.visible = false;   // only the glowing smile, in the blackout
     g.add(body, face, new THREE.Line(strGeo, strMat));
     const x = (rand() - 0.5) * HW * 1.8, z = Z0 - 4 - rand() * (Z0 - SZ - 6);
     g.position.set(x, follow ? 1.3 : H - 0.6 - rand() * 0.6, z);
     root.add(g);
-    balloons.push({ g, body, follow, ph: rand() * 6, off: new THREE.Vector3((rand() - 0.5) * 8, 0, (rand() - 0.5) * 8), alive: true });
+    balloons.push({ g, body, face, follow, ph: rand() * 6, off: new THREE.Vector3((rand() - 0.5) * 8, 0, (rand() - 0.5) * 8), alive: true });
   }
   // the warped music box: Happy Birthday (public domain), slower and flatter each time round
   const SONG = [[-5, .75], [-5, .25], [-3, 1], [-5, 1], [0, 1], [-1, 2], [-5, .75], [-5, .25], [-3, 1], [-5, 1], [2, 1], [0, 2],
@@ -2775,8 +2777,8 @@ function buildPartyLevel() {
         if (b.g.position.distanceTo(_h8) < 2.5) b.off.multiplyScalar(1.01);        // keep just out of reach
         else if (b.off.length() > 4) b.off.multiplyScalar(0.999);                    // and slowly creep closer
       } else b.g.position.y += Math.sin(b.ph * 0.6) * 0.002;
-      b.g.lookAt(_h8.x, b.g.position.y, _h8.z);
-      b.g.rotation.z = Math.sin(b.ph * 0.9) * 0.08;
+      // face you and sway (yaw set directly: lookAt then overwriting z flipped balloons behind you upside down)
+      b.g.rotation.set(0, Math.atan2(_h8.x - b.g.position.x, _h8.z - b.g.position.z), Math.sin(b.ph * 0.9) * 0.08);
     }
     // candles flicker; get right up to the cake and they blow out one by one
     candles.forEach((f, i) => { if (f.visible) f.scale.set(0.14 + Math.sin(time * 13 + i) * 0.015, 0.26 + Math.sin(time * 17 + i * 2) * 0.03, 1); });
@@ -2791,7 +2793,7 @@ function buildPartyLevel() {
         panelMat.color.set(0x000000); candleLight.intensity = 0;
         hemi.intensity = 0; sun.intensity = 0; L.hemiBase = 0;
         scene.background.set(0x000000); scene.fog.color.set(0x000000);
-        for (const b of balloons) { b.body.material.emissiveIntensity = 0; }
+        balloonMat.emissiveIntensity = 0; for (const b of balloons) b.face.visible = true;
         faceMat.map = glowTex; faceMat.needsUpdate = true; strMat.color.set(0x000000);
       }
     }
