@@ -2562,20 +2562,17 @@ function buildPartyLevel() {
   const root = new THREE.Group();
   buildRoot = root;
   const L = { name: 'party', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: true };
-  const HW = 20, Z0 = 10, Z1 = -92, H = 8;
+  const HW = 8, Z0 = 6, Z1 = -32, H = 4;   // Darren 2026-12-20: smaller room, lower ceiling
   L.groundAt = () => 0;
-  // floor: big pink and cream checks
-  const checker = canvasTex(128, (g, sz) => {
-    for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { g.fillStyle = (x + y) % 2 ? '#f6c9d6' : '#fbf1e4'; g.fillRect(x * sz / 2, y * sz / 2, sz / 2, sz / 2); }
-    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(120,80,90,${Math.random() * 0.06})`; g.fillRect(Math.random() * sz, Math.random() * sz, 2, 2); }
-  });
-  checker.repeat.set(HW, (Z0 - Z1) / 2);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, Z0 - Z1), new THREE.MeshLambertMaterial({ map: checker }));
+  // floor: Darren's confetti carpet (black with bright streamers and shapes), tiled every 1.6 m
+  const confetti = photo('party_confetti.jpg');
+  confetti.repeat.set(HW * 2 / 1.6, (Z0 - Z1) / 1.6);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, Z0 - Z1), new THREE.MeshLambertMaterial({ map: confetti }));
   floor.rotation.x = -Math.PI / 2; floor.position.z = (Z0 + Z1) / 2; root.add(floor);
-  // walls: faded pink stripes with a cream dado band
+  // walls: red stripes (Darren 2026-12-20) with a cream dado band
   const paper = canvasTex(256, (g, sz) => {
-    g.fillStyle = '#f3c6cf'; g.fillRect(0, 0, sz, sz);
-    for (let x = 0; x < sz; x += 32) { g.fillStyle = '#f9dde2'; g.fillRect(x, 0, 14, sz); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x + 15, 0, 2, sz); }
+    g.fillStyle = '#b3121f'; g.fillRect(0, 0, sz, sz);
+    for (let x = 0; x < sz; x += 32) { g.fillStyle = '#c81e2c'; g.fillRect(x, 0, 14, sz); g.fillStyle = 'rgba(255,200,200,0.18)'; g.fillRect(x + 15, 0, 2, sz); }
     for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(110,70,60,${Math.random() * 0.05})`; g.fillRect(Math.random() * sz, Math.random() * sz, 3, 3); }
   });
   const wallMat = (w, h) => { const t = paper.clone(); t.needsUpdate = true; t.repeat.set(w / 2, h / 2); return new THREE.MeshLambertMaterial({ map: t }); };
@@ -2587,9 +2584,9 @@ function buildPartyLevel() {
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, Z0 - Z1), new THREE.MeshLambertMaterial({ color: 0xf2eee8 }));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H, (Z0 + Z1) / 2); root.add(ceil);
   const panelMat = new THREE.MeshBasicMaterial({ color: 0xfffbf0 });
-  const panels = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.2, 2.4), panelMat, 6 * 17);
+  const panels = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.2, 2.4), panelMat, 3 * 6);
   { let k = 0; const m4 = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));
-    for (let i = 0; i < 6; i++) for (let j = 0; j < 17; j++) panels.setMatrixAt(k++, m4.compose(new THREE.Vector3(-15 + i * 6, H - 0.02, Z0 - 4 - j * 6), q, new THREE.Vector3(1, 1, 1))); }
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 6; j++) panels.setMatrixAt(k++, m4.compose(new THREE.Vector3(-5 + i * 5, H - 0.02, Z0 - 3 - j * 6), q, new THREE.Vector3(1, 1, 1))); }
   root.add(panels);
   const T2 = 0.5;
   colliders.push(new THREE.Box3(new THREE.Vector3(-HW - T2, -1, Z1 - T2), new THREE.Vector3(-HW, H + 1, Z0 + T2)));
@@ -2599,7 +2596,7 @@ function buildPartyLevel() {
   colliders.push(new THREE.Box3(new THREE.Vector3(-HW, H, Z1), new THREE.Vector3(HW, H + 1, Z0)));
   colliders.push(new THREE.Box3(new THREE.Vector3(-HW, -1, Z1), new THREE.Vector3(HW, 0, Z0)));
   // the stage: low platform, red folded curtains, a banner
-  const SZ = -78;
+  const SZ = Z1 + 7;
   const stage = new THREE.Mesh(new THREE.BoxGeometry(HW * 2, 0.35, SZ - Z1), new THREE.MeshLambertMaterial({ color: 0x8a5a3c }));
   stage.position.set(0, 0.175, (SZ + Z1) / 2); root.add(stage);
   colliders.push(new THREE.Box3(new THREE.Vector3(-HW, 0, Z1), new THREE.Vector3(HW, 0.35, SZ)));
@@ -2611,7 +2608,7 @@ function buildPartyLevel() {
   folds.repeat.set(10, 1);
   const curtain = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, H), new THREE.MeshLambertMaterial({ map: folds }));
   curtain.position.set(0, H / 2, Z1 + 0.05); root.add(curtain);
-  const banner = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.3), new THREE.MeshLambertMaterial({ map: canvasTexWH(1024, 148, (g, w0, h0) => {
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.0), new THREE.MeshLambertMaterial({ map: canvasTexWH(1024, 148, (g, w0, h0) => {
     g.fillStyle = '#fff4c9'; g.fillRect(0, 0, w0, h0);
     g.font = 'bold 80px "Comic Sans MS", "Chalkboard SE", cursive'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const sz = h0;
@@ -2621,16 +2618,16 @@ function buildPartyLevel() {
     const cols = ['#e8467c', '#3fa7e0', '#f2b134', '#57b85a', '#a05fd6'];
     for (let i = 0; i < word.length; i++) { g.fillStyle = cols[i % cols.length]; const w = g.measureText(word[i]).width; g.save(); g.translate(x + w / 2, sz / 2 + Math.sin(i) * 8); g.rotate((Math.random() - 0.5) * 0.3); g.fillText(word[i], 0, 0); g.restore(); x += w + 2; }
   }, false) }));
-  banner.position.set(0, 5.4, Z1 + 0.1); root.add(banner);
+  banner.position.set(0, H - 1.05, Z1 + 0.1); root.add(banner);
   // paper bunting zig-zagging across the hall
   const flagGeo = new THREE.BufferGeometry(); flagGeo.setAttribute('position', new THREE.Float32BufferAttribute([-0.22, 0, 0, 0.22, 0, 0, 0, -0.42, 0], 3)); flagGeo.computeVertexNormals();
-  const flags = new THREE.InstancedMesh(flagGeo, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 12 * 80);
+  const flags = new THREE.InstancedMesh(flagGeo, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 5 * 40);
   { const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(); let k = 0;
     const fc = [0xf4a3c0, 0xa8d8f0, 0xfbe39a, 0xb9e7b0, 0xd5b8f2];
-    for (let r = 0; r < 12; r++) {
-      const z = Z0 - 6 - r * 7;
-      for (let i = 0; i < 80; i++) {
-        const u = i / 79, x = -HW + u * HW * 2, y = H - 0.6 - Math.sin(u * Math.PI) * 1.6;
+    for (let r = 0; r < 5; r++) {
+      const z = Z0 - 5 - r * 6;
+      for (let i = 0; i < 40; i++) {
+        const u = i / 39, x = -HW + u * HW * 2, y = H - 0.3 - Math.sin(u * Math.PI) * 0.7;
         q.setFromEuler(new THREE.Euler(0, (r % 2) * 0.2, 0));
         flags.setMatrixAt(k, m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
         flags.setColorAt(k++, c.set(fc[(i + r) % fc.length]));
@@ -2647,7 +2644,7 @@ function buildPartyLevel() {
     return mergeGeos(parts);
   })();
   const chairPos = [];
-  for (let r = 0; r < 24; r++) for (const x of [-15, -12.5, -10, -7.5, -5, -2.5, 2.5, 5, 7.5, 10, 12.5, 15]) chairPos.push(new THREE.Vector3(x + (rand() - 0.5) * 0.3, 0, -10 - r * 2.6 + (rand() - 0.5) * 0.3));
+  for (let r = 0; r < 6; r++) for (const x of [-5.5, -3.8, -2.1, 2.1, 3.8, 5.5]) chairPos.push(new THREE.Vector3(x + (rand() - 0.5) * 0.3, 0, -6 - r * 2.4 + (rand() - 0.5) * 0.3));
   const chairs = new THREE.InstancedMesh(chairGeo, new THREE.MeshLambertMaterial({ color: 0x8c7480 }), chairPos.length);
   const chairYaw = chairPos.map(() => (rand() - 0.5) * 0.12);
   const _cm = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _yAx = new THREE.Vector3(0, 1, 0);
@@ -2655,7 +2652,7 @@ function buildPartyLevel() {
   chairPos.forEach((p, i) => { setChair(i); colliders.push(new THREE.Box3(new THREE.Vector3(p.x - 0.25, 0, p.z - 0.25), new THREE.Vector3(p.x + 0.25, 0.48, p.z + 0.25))); });
   root.add(chairs);
   // the cake: three pink tiers with cream piping and 8 candles
-  const CAKE = new THREE.Vector3(0, 0.35, -84);
+  const CAKE = new THREE.Vector3(0, 0.35, Z1 + 3.5);
   const cake = new THREE.Group(); cake.position.copy(CAKE); root.add(cake);
   const pink = new THREE.MeshLambertMaterial({ color: 0xf7a8c4 }), cream = new THREE.MeshLambertMaterial({ color: 0xfff6e6 });
   let cy = 0;
@@ -2679,7 +2676,7 @@ function buildPartyLevel() {
     f.scale.set(0.14, 0.26, 1); f.position.set(x, cy + 0.53, z); cake.add(f);
     candles.push(f);
   }
-  const candleLight = new THREE.PointLight(0xffb060, 6, 14, 1.6); candleLight.position.set(0, cy + 1, 0); cake.add(candleLight);
+  const candleLight = new THREE.PointLight(0xffb060, 4, 9, 1.6); candleLight.position.set(0, cy + 1, 0); cake.add(candleLight);
   // smiley balloons: 16 up by the ceiling and 12 that drift after you at head height
   const faceTex = canvasTex(128, (g, sz) => {
     g.clearRect(0, 0, sz, sz); g.fillStyle = '#1a1014';
@@ -2698,16 +2695,16 @@ function buildPartyLevel() {
   const strMat = new THREE.LineBasicMaterial({ color: 0xeeeeee });
   const balloons = [];
   const bcols = [0xff8fb4, 0x8fd0ff, 0xffe17a, 0x9be89a, 0xc9a2ff, 0xff9f7a];
-  for (let i = 0; i < 28; i++) {
-    const follow = i < 12;
+  for (let i = 0; i < 20; i++) {
+    const follow = i < 8;
     const g = new THREE.Group();
     const body = new THREE.Mesh(balloonGeo, new THREE.MeshLambertMaterial({ color: bcols[i % bcols.length], emissive: bcols[i % bcols.length], emissiveIntensity: 0.15 }));
     const face = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), faceMat); face.position.z = 0.35; face.position.y = 0.04;
     g.add(body, face, new THREE.Line(strGeo, strMat));
-    const x = (rand() - 0.5) * HW * 1.8, z = Z0 - 8 - rand() * 70;
+    const x = (rand() - 0.5) * HW * 1.8, z = Z0 - 4 - rand() * (Z0 - SZ - 6);
     g.position.set(x, follow ? 1.3 : H - 0.6 - rand() * 0.6, z);
     root.add(g);
-    balloons.push({ g, body, follow, ph: rand() * 6, off: new THREE.Vector3((rand() - 0.5) * 12, 0, (rand() - 0.5) * 12), alive: true });
+    balloons.push({ g, body, follow, ph: rand() * 6, off: new THREE.Vector3((rand() - 0.5) * 8, 0, (rand() - 0.5) * 8), alive: true });
   }
   // the warped music box: Happy Birthday (public domain), slower and flatter each time round
   const SONG = [[-5, .75], [-5, .25], [-3, 1], [-5, 1], [0, 1], [-1, 2], [-5, .75], [-5, .25], [-3, 1], [-5, 1], [2, 1], [0, 2],
@@ -2817,9 +2814,9 @@ function buildPartyLevel() {
   L.wrap = () => {}; L.placeMonsterFar = () => {}; L.clampMonster = (p) => p;
   L.dispose = () => { typer.visible = false; };
   L.env = () => {
-    scene.background = new THREE.Color(0xf3e3e6);
-    scene.fog = new THREE.Fog(0xf0d9de, 30, 120);
-    hemi.color.set(0xfff3ea); hemi.groundColor.set(0xd9a7b4);
+    scene.background = new THREE.Color(0x3a0c10);
+    scene.fog = new THREE.Fog(0x5a1a1e, 14, 50);
+    hemi.color.set(0xfff3ea); hemi.groundColor.set(0xb05060);
     L.hemiBase = 1.45;
     sun.color.set(0xfff1e0); sun.intensity = 0.6; sun.castShadow = false;
     L.sunOffset = [0, 30, 5];
