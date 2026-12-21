@@ -1008,9 +1008,9 @@ function buildVoid() {
     root.add(m);
     colliders.push(new THREE.Box3().setFromCenterAndSize(m.position, new THREE.Vector3(w, TH, d)));
   };
-  // the route: one long straight run (Darren asked for it straight, then super long). [direction, length in metres]
+  // the route: one long straight run (Darren asked for it straight, then super long; Darren 2026-12-21: 125 m, was 200 m). [direction, length in metres]
   const dirs = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] };
-  const route = [['N', 200]];
+  const route = [['N', 125]];
   let x = 0, z = 0.6;
   for (const [d, len] of route) {
     const [dx, dz] = dirs[d];
@@ -1101,7 +1101,7 @@ function buildVoid() {
   // about 30 m across, and keeps staring at you (drawn unlit and without fog so you see it from the door)
   const gTex = photo('angel_eye.png');
   gTex.wrapS = gTex.wrapT = THREE.ClampToEdgeWrapping;
-  const giant = new THREE.Mesh(new THREE.PlaneGeometry(90, 90 * 314 / 637),   // huge: the path is 200 m long now
+  const giant = new THREE.Mesh(new THREE.PlaneGeometry(90, 90 * 314 / 637),   // huge: seen from the door 125 m away
     new THREE.MeshBasicMaterial({ map: gTex, transparent: true, opacity: 0, alphaTest: 0.02, depthWrite: false, fog: false, side: THREE.DoubleSide }));
   giant.position.set(lx, 12, 0.6 + 30);
   giant.visible = false;
