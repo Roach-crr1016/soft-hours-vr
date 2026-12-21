@@ -772,7 +772,7 @@ function buildTunnel() {
   const root = new THREE.Group();
   buildRoot = root;
   const L = { name: 'tunnel', root, monster: null, uniques: [], uniqueBoxes: [], memories: [] };
-  const Wd = 2.8, Ht = 2.4, Len = 300, Tk = 0.4;    // Darren: super long (was 80 m); width back to the original 2.8 m
+  const Wd = 2.8, Ht = 2.4, Len = 175, Tk = 0.4;    // Darren: 175 m long (was 300 m, before that 80 m); width the original 2.8 m
   // Darren's concrete photo; mirrored repeats hide the seams of a non-tiling photo
   PHOTO.tunnel_wall.wrapS = PHOTO.tunnel_wall.wrapT = PHOTO.tunnel_wall_n.wrapS = PHOTO.tunnel_wall_n.wrapT = THREE.MirroredRepeatWrapping;
   const wallMat = photoMat('tunnel_wall');
@@ -1008,9 +1008,9 @@ function buildVoid() {
     root.add(m);
     colliders.push(new THREE.Box3().setFromCenterAndSize(m.position, new THREE.Vector3(w, TH, d)));
   };
-  // the route: one long straight run (Darren asked for it straight, then super long). [direction, length in metres]
+  // the route: one long straight run (Darren asked for it straight, then super long; Darren 2026-12-21: 125 m, was 200 m). [direction, length in metres]
   const dirs = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] };
-  const route = [['N', 200]];
+  const route = [['N', 125]];
   let x = 0, z = 0.6;
   for (const [d, len] of route) {
     const [dx, dz] = dirs[d];
@@ -1101,7 +1101,7 @@ function buildVoid() {
   // about 30 m across, and keeps staring at you (drawn unlit and without fog so you see it from the door)
   const gTex = photo('angel_eye.png');
   gTex.wrapS = gTex.wrapT = THREE.ClampToEdgeWrapping;
-  const giant = new THREE.Mesh(new THREE.PlaneGeometry(90, 90 * 314 / 637),   // huge: the path is 200 m long now
+  const giant = new THREE.Mesh(new THREE.PlaneGeometry(90, 90 * 314 / 637),   // huge: seen from the door 125 m away
     new THREE.MeshBasicMaterial({ map: gTex, transparent: true, opacity: 0, alphaTest: 0.02, depthWrite: false, fog: false, side: THREE.DoubleSide }));
   giant.position.set(lx, 12, 0.6 + 30);
   giant.visible = false;
@@ -1574,7 +1574,7 @@ function buildPlainLevel() {
       gx = wanderTo.x; gz = wanderTo.y; sp = 0.7;
     } else if (st === 2) sp = 1.6;                                  // walking pace
     else if (st === 3) sp = 3.6;                                    // running
-    else if (st === 4) sp = Math.min(10, 7.5 + angerSince() * 0.04);   // angry: really fast (Darren), and faster still
+    else if (st === 4) sp = Math.min(8.5, 6.5 + angerSince() * 0.035);   // angry: fast, and faster still (Darren asked a little slower: was 7.5->10 m/s)
     const dx = gx - w.position.x, dz = gz - w.position.z, dd = Math.hypot(dx, dz);
     if (st === 0) w.rotation.y = Math.atan2(tx - w.position.x, tz - w.position.z);
     else if (dd > 0.01) w.rotation.y = Math.atan2(dx, dz);
