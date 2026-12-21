@@ -772,7 +772,7 @@ function buildTunnel() {
   const root = new THREE.Group();
   buildRoot = root;
   const L = { name: 'tunnel', root, monster: null, uniques: [], uniqueBoxes: [], memories: [] };
-  const Wd = 2.8, Ht = 2.4, Len = 300, Tk = 0.4;    // Darren: super long (was 80 m); width back to the original 2.8 m
+  const Wd = 2.8, Ht = 2.4, Len = 175, Tk = 0.4;    // Darren: 175 m long (was 300 m, before that 80 m); width the original 2.8 m
   // Darren's concrete photo; mirrored repeats hide the seams of a non-tiling photo
   PHOTO.tunnel_wall.wrapS = PHOTO.tunnel_wall.wrapT = PHOTO.tunnel_wall_n.wrapS = PHOTO.tunnel_wall_n.wrapT = THREE.MirroredRepeatWrapping;
   const wallMat = photoMat('tunnel_wall');
@@ -1574,7 +1574,7 @@ function buildPlainLevel() {
       gx = wanderTo.x; gz = wanderTo.y; sp = 0.7;
     } else if (st === 2) sp = 1.6;                                  // walking pace
     else if (st === 3) sp = 3.6;                                    // running
-    else if (st === 4) sp = Math.min(10, 7.5 + angerSince() * 0.04);   // angry: really fast (Darren), and faster still
+    else if (st === 4) sp = Math.min(8.5, 6.5 + angerSince() * 0.035);   // angry: fast, and faster still (Darren asked a little slower: was 7.5->10 m/s)
     const dx = gx - w.position.x, dz = gz - w.position.z, dd = Math.hypot(dx, dz);
     if (st === 0) w.rotation.y = Math.atan2(tx - w.position.x, tz - w.position.z);
     else if (dd > 0.01) w.rotation.y = Math.atan2(dx, dz);
