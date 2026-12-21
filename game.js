@@ -772,7 +772,7 @@ function buildTunnel() {
   const root = new THREE.Group();
   buildRoot = root;
   const L = { name: 'tunnel', root, monster: null, uniques: [], uniqueBoxes: [], memories: [] };
-  const Wd = 2.8, Ht = 2.4, Len = 175, Tk = 0.4;    // Darren: 175 m long (was 300 m, before that 80 m); width the original 2.8 m
+  const Wd = 2.8, Ht = 2.4, Len = 100, Tk = 0.4;    // Darren: 100 m long (was 175, 300, first 80 m); width the original 2.8 m
   // Darren's concrete photo; mirrored repeats hide the seams of a non-tiling photo
   PHOTO.tunnel_wall.wrapS = PHOTO.tunnel_wall.wrapT = PHOTO.tunnel_wall_n.wrapS = PHOTO.tunnel_wall_n.wrapT = THREE.MirroredRepeatWrapping;
   const wallMat = photoMat('tunnel_wall');
@@ -1488,7 +1488,7 @@ function buildPlainLevel() {
   L.hudText = '';
   L.intro = ['it seems friendly.'];
   L.exitText = [];
-  L.caughtNext = 'neighbourhood';   // caught at any point: jumpscare, then you drop out of the sky into level 1
+  L.caughtNext = 'plain';   // caught: jumpscare, then this level starts again (Darren 2026-12-21; was back to level 1 from the sky)
 
   // ---- the monster (Darren, redone 2026-12-19): NO timer any more. It stays pink and friendly, wandering about,
   // until you go into the house and look at the eye on its wall. Then it gets angry: it turns black with red eyes,
@@ -1574,7 +1574,7 @@ function buildPlainLevel() {
       gx = wanderTo.x; gz = wanderTo.y; sp = 0.7;
     } else if (st === 2) sp = 1.6;                                  // walking pace
     else if (st === 3) sp = 3.6;                                    // running
-    else if (st === 4) sp = Math.min(8.5, 6.5 + angerSince() * 0.035);   // angry: fast, and faster still (Darren asked a little slower: was 7.5->10 m/s)
+    else if (st === 4) sp = 6;   // angry: a steady 6 m/s (Darren 2026-12-21; was 7.5->10, then 6.5->8.5)
     const dx = gx - w.position.x, dz = gz - w.position.z, dd = Math.hypot(dx, dz);
     if (st === 0) w.rotation.y = Math.atan2(tx - w.position.x, tz - w.position.z);
     else if (dd > 0.01) w.rotation.y = Math.atan2(dx, dz);
@@ -1610,7 +1610,6 @@ function buildPlainLevel() {
     sfx.scream();
     sfx.bloodScream(_head.clone());
     setTimeout(() => sfx.bloodScream(_head.clone()), 900);
-    skyDrop = true;
   };
   L.stepCaught = (t) => {
     fade.material.color.set(t < 2.9 ? 0x8a0008 : 0x000000);
