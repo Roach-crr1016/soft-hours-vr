@@ -8,7 +8,7 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #f3d9e8; font-family: "Trebuchet MS", system-ui, sans-serif; }
   canvas { display: block; }
   #menu {
-    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto;
     background: linear-gradient(#ffd6ec, #d6ecff); color: #6b5a7a; text-align: center; z-index: 10;
   }
   #menu h1 { font-size: 64px; letter-spacing: 12px; margin: 0 0 8px; font-weight: normal; color: #8a6fa0; }
@@ -26,11 +26,14 @@
   #codeIn, #getIn { font-size: 40px; width: 200px; text-align: center; letter-spacing: 14px; padding: 8px; border: 2px solid #b79ccc;
     border-radius: 18px; background: #fff6fb; color: #7a5f92; font-family: inherit; text-transform: uppercase; }
   #codeShow { font-size: 72px; letter-spacing: 22px; color: #8a6fa0; margin: 0 0 4px 22px; }
-  #playName { font-size: 26px; color: #8a6fa0; }
-  #mapList { max-height: 34vh; overflow-y: auto; margin: 6px 0; }
-  #mapList div { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 4px 8px; }
-  #mapList span { flex: 1; min-width: 180px; max-width: 280px; text-align: left; font-size: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #mapList button { margin: 0; padding: 8px 16px; font-size: 14px; letter-spacing: 1px; min-width: 88px; }
+  #makerIn { font: 20px inherit; font-family: inherit; width: 300px; padding: 10px 14px; text-align: center; border: 2px solid #b79ccc; border-radius: 18px; background: #fff6fb; color: #7a5f92; }
+  #addLink { margin: 10px; padding: 14px 34px; font-size: 20px; border: 2px solid #b79ccc; border-radius: 30px; background: #fff6fb; color: #7a5f92; letter-spacing: 3px; text-decoration: none; }
+  #addLink[hidden], #levelHead[hidden] { display: none; }
+  #playName, #addTitle { font-size: 26px; color: #8a6fa0; }
+  #mapList, #levelList { max-height: 22vh; overflow-y: auto; margin: 6px 0; }
+  #mapList div, #levelList div { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 4px 8px; }
+  #mapList span, #levelList span { flex: 1; min-width: 180px; max-width: 280px; text-align: left; font-size: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapList button, #levelList button { margin: 0; padding: 8px 16px; font-size: 14px; letter-spacing: 1px; min-width: 88px; }
   #backPlay { position: fixed; left: 16px; top: 14px; z-index: 8; padding: 10px 18px; font: 15px "Trebuchet MS", system-ui, sans-serif; letter-spacing: 1px;
     border: 2px solid #b79ccc; border-radius: 22px; background: #fff6fbdd; color: #7a5f92; cursor: pointer; }
   #hud {
@@ -69,15 +72,32 @@
     <button id="soloBtn">SINGLE PLAYER</button>
     <button id="hostBtn">HOST A GAME</button>
     <button id="joinBtn">JOIN A GAME</button>
-    <button id="mapsBtn">MY MAPS</button>
+    <button id="mapsBtn" class="link">map maker</button>
   </div>
 
   <div id="mapsPanel" class="panel" hidden>
     <button id="newMapBtn">+ MAKE A NEW MAP</button>
     <div id="mapList"></div>
     <button id="getBtn" class="link">get a map with a code</button>
+    <p id="levelHead">Your maps in the game</p>
+    <div id="levelList"></div>
     <p id="mapsMsg" class="small"></p>
     <button class="backBtn link">back</button>
+  </div>
+
+  <div id="makerPanel" class="panel" hidden>
+    <p>Only the game's owner can make maps. Type the password.</p>
+    <input id="makerIn" type="password" autocomplete="off" aria-label="Map maker password">
+    <button id="makerGo">OPEN</button>
+    <p id="makerMsg" class="small" role="status"></p>
+    <button class="backBtn link">back</button>
+  </div>
+
+  <div id="addPanel" class="panel" hidden>
+    <p id="addTitle"></p>
+    <a id="addLink" target="_blank" rel="noopener" hidden>OPEN GITHUB</a>
+    <p id="addMsg" role="status"></p>
+    <button id="addBack" class="link">back</button>
   </div>
 
   <div id="getPanel" class="panel" hidden>
