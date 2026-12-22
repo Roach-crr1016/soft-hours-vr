@@ -5185,7 +5185,11 @@ readGameMaps().then((r) => {
   const n = Number(params.get('level')) - 10;                        // ?level=10 and up
   if (gameMaps[n] && state === 'menu' && !customMap && !editor.isOpen) goToLevel('map' + n);
 });
-renderer.setAnimationLoop(loop);
+// an error in one frame must never stop the game for good (three.js stops drawing if the loop throws)
+let lastError = '';
+renderer.setAnimationLoop(() => {
+  try { loop(); } catch (e) { if (String(e) !== lastError) { lastError = String(e); console.error(e); } }
+});
 
 // test hooks (used by the automated check; harmless in play)
 window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,

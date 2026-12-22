@@ -96,7 +96,7 @@ const HTML = `
 export function createEditor({ THREE, renderer, kit: getKit, store, library, openBase, closeBase, sendMap, encodeMap, peerOptions, play, exit }) {
   let kit, root = null, map = null, open = false, tool = 'move', turn = 0, selected = -1, look = 'brick', tall = 1;
   let lib = { pics: [], things: [] }, back = null, repainted = null, clipY = 30, hoverAt = 0, makers = null;
-  let undo = [], redo = [], last = '', stopSend = null, dirtyThumbs = false, hintT = 0;
+  let undo = [], redo = [], last = '', stopSend = null, dirtyThumbs = false, thumbsAt = -9, hintT = 0;
   const $ = (id) => document.getElementById(id);
 
   // ---- 3D view
@@ -114,10 +114,26 @@ export function createEditor({ THREE, renderer, kit: getKit, store, library, ope
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), flat = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
 
   const drop = (g) => { scene.remove(g); g.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); };
+  // one mesh per material instead of one per plank and post
+  function light(group) {
+    const back2 = group.matrixWorld.clone().invert(), solid = group.children.filter((m) => !m.userData.face);
+    for (const m of kit.merge([group])) { m.geometry.applyMatrix4(back2); group.add(m); }
+    for (const m of solid) { group.remove(m); m.geometry.dispose(); }
+    return group;
+  }
+  const forget = () => { for (const t of things) drop(t.group); things = []; cards = []; };
   function rebuild() {
-    for (const t of things) drop(t.group);
+    // things that didn't change are kept as they are, so a big map stays quick to work on
+    const kept = new Map();
+    for (const t of things) { if (kept.has(t.key)) kept.get(t.key).push(t); else kept.set(t.key, [t]); }
     if (floor) { drop(floor); drop(grid); floor = grid = null; }
-    things = map.items.map((item, i) => { const b = kit.build(item); b.group.traverse((m) => { m.userData.thing = i; }); scene.add(b.group); return b; });
+    things = map.items.map((item, i) => {
+      const key = JSON.stringify(item), t = kept.get(key)?.pop() || { key, group: light(kit.build(item).group) };
+      t.group.traverse((m) => { m.userData.thing = i; });
+      scene.add(t.group);
+      return t;
+    });
+    for (const old of kept.values()) for (const t of old) drop(t.group);
     cards = things.flatMap((t) => t.group.children.filter((m) => m.userData.face));
     if (repainted) { repainted(); repainted = null; }
     if (selected >= map.items.length) selected = -1;
@@ -270,6 +286,11 @@ export function createEditor({ THREE, renderer, kit: getKit, store, library, ope
     if (!map.base && ground()) { map.floor = m && (kit.floorHas(m) || FLOORS[m]) ? m : m ? map.floor : 'grass'; if (m && map.floor !== m) hint('For the floor, use one of your own textures or the Floor menu.', 5); fillForm(); commit(); }
   }
 
+  function hover() {
+    if (tool === 'wall' || tool === 'room') { const p = ground(); if (p) { const x = snap(p.x), z = snap(p.z); showGhost([{ k: 'wall', x, y: map.base ? p.y : 0, z, r: 0, l: 0.25, h: tall, m: look }]); } return; }
+    const c = candidate(); if (c) showGhost([c]); else clearGhost();
+  }
+
   let drag = null;       // { mode: 'view' | 'pan' | 'draw' | 'thing', ... }
   const el = renderer.domElement;
   el.addEventListener('contextmenu', (e) => { if (open) e.preventDefault(); });
@@ -298,10 +319,9 @@ export function createEditor({ THREE, renderer, kit: getKit, store, library, ope
     aim(e);
     if (!drag) {
       if (tool === 'move' || tool === 'erase' || tool === 'paint' || tool === 'wipe') return;
-      if (performance.now() - hoverAt < 40) return;            // looking things up in a whole level is slow
-      hoverAt = performance.now();
-      if (tool === 'wall' || tool === 'room') { const p = ground(); if (p) { const x = snap(p.x), z = snap(p.z); showGhost([{ k: 'wall', x, y: map.base ? p.y : 0, z, r: 0, l: 0.25, h: tall, m: look }]); } return; }
-      const c = candidate(); if (c) showGhost([c]); else clearGhost();
+      const now = performance.now();
+      if (now < hoverAt) return;                                // looking things up in a whole level is slow, so leave room to draw
+      hover(); hoverAt = performance.now() + Math.max(30, (performance.now() - now) * 4);
       return;
     }
     if (drag.mode === 'view') { view.yaw -= e.movementX * 0.006; view.pitch = Math.max(0.15, Math.min(1.55, view.pitch + e.movementY * 0.006)); }
@@ -335,10 +355,10 @@ export function createEditor({ THREE, renderer, kit: getKit, store, library, ope
   el.addEventListener('pointercancel', () => { if (open) done(); });
   el.addEventListener('wheel', (e) => { if (open) { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)); } }, { passive: false });
   const zoom = (k) => { view.dist = Math.max(4, Math.min(110, view.dist * k)); };
-  function pan(right, back) {
+  function pan(right, toward) {
     const c = Math.cos(view.yaw), s = Math.sin(view.yaw);
     if (back && back.L.groundAt) { const y = back.L.groundAt(view.x, view.z); if (Number.isFinite(y) && y > -20) view.y = y; }
-    view.x = clampIn(view.x + c * right + s * back); view.z = clampIn(view.z - s * right + c * back);
+    view.x = clampIn(view.x + c * right + s * toward); view.z = clampIn(view.z - s * right + c * toward);
   }
 
   // ---- things you can do to the picked thing
@@ -413,7 +433,7 @@ export function createEditor({ THREE, renderer, kit: getKit, store, library, ope
   }
   // something in your collection changed: keep it, and show it everywhere
   function libChanged() {
-    kit.setAssets(lib);
+    kit.setAssets(lib); forget();
     try { library.save(lib); } catch (e) { hint('This browser has no room left. Delete some textures first.', 8); }
     Object.assign(map, usedAssets(map, lib));
     fillForm(); map.t = Date.now(); save(); rebuild(); thumbs();
@@ -527,8 +547,7 @@ export function createEditor({ THREE, renderer, kit: getKit, store, library, ope
 
   function hide() {
     if (map && map.base) {                     // leave the game's own scene as we found it
-      for (const t of things) drop(t.group);
-      things = []; cards = [];
+      forget();
       if (repainted) { repainted(); repainted = null; }
       scene.remove(ghost, frame); scene = ownScene; scene.add(ghost, frame);
       back = null; renderer.clippingPlanes = []; closeBase();
@@ -539,8 +558,7 @@ export function createEditor({ THREE, renderer, kit: getKit, store, library, ope
     if (map.base) {
       const b = openBase(map.base); back = { L: b.L, found: kit.surfaces(b.L.root) };
       if (floor) { drop(floor); drop(grid); floor = grid = null; }
-      for (const t of things) drop(t.group);
-      things = [];
+      forget();
       scene = b.scene; scene.add(ghost, frame);
     } else view.y = 0;
     open = true; $('ed').hidden = false;
@@ -554,7 +572,7 @@ export function createEditor({ THREE, renderer, kit: getKit, store, library, ope
     // your collection, plus anything this map brought with it
     lib = library.load();
     for (const key of ['pics', 'things']) for (const a of map[key]) if (!lib[key].some((o) => o.id === a.id)) lib[key].push(a);
-    kit.setAssets(lib); try { library.save(lib); } catch (e) { /* the map still has its own copy */ }
+    kit.setAssets(lib); forget(); try { library.save(lib); } catch (e) { /* the map still has its own copy */ }
     undo = []; redo = []; last = pack(); selected = -1; tool = 'move';
     Object.assign(view, { x: 0, z: 2, yaw: 0, pitch: 0.95, dist: (map.size || 34) * 0.95 });
     if (map.base) clipY = { tunnel: 2, nursery: 4, plain: 20 }[map.base] || 40;
@@ -574,7 +592,7 @@ export function createEditor({ THREE, renderer, kit: getKit, store, library, ope
       eye.set(view.x + Math.sin(view.yaw) * c, view.y + Math.sin(view.pitch) * view.dist, view.z + Math.cos(view.yaw) * c);
       camera.position.copy(eye); camera.lookAt(view.x, view.y, view.z);
       camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-      if (dirtyThumbs) { dirtyThumbs = false; thumbs(); }
+      if (dirtyThumbs && t > thumbsAt + 1) { dirtyThumbs = false; thumbsAt = t; thumbs(); }
       kit.faceViewer(cards, eye, t);
       kit.faceViewer(ghost.children.flatMap((g) => g.children.filter((m) => m.userData.face)), eye, t);
       clip[0].constant = clipY; renderer.clippingPlanes = map.base ? clip : [];
