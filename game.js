@@ -2,6 +2,8 @@
 // Movement: hands-only push locomotion. Your hands stick to whatever they touch,
 // and moving a stuck hand moves your body the opposite way. Let go mid-push to fling.
 import * as THREE from 'three';
+import { createKit, store, cleanMap, encodeMap, decodeMap, sendMap, getMap, CEILING, SPEEDS, FLOORS } from './maps.js';
+import { createEditor } from './editor.js';
 
 // ---------------------------------------------------------------- tuning
 const T = {
@@ -3139,6 +3141,199 @@ function buildNurseryLevel() {
   return L;
 }
 
+// ================================================================ YOUR OWN MAPS (Darren 2026-12-22: "build it myself")
+// Turns a map made in the map maker (editor.js, maps.js) into a playable level.
+let customMap = null;      // the map being played, or null
+let customDone = null;     // where to go after escaping; null = play the map again
+let kitCache = null;
+const mapKit = () => kitCache || (kitCache = createKit({ PHOTO, TEX, photoMat, canvasTex, boxGeo, photo, houseParts, HOUSE_BOXES, HOUSE_COLORS, EYE_TEX, glowTex }));
+
+function buildCustomLevel(map) {
+  const kit = mapKit(), root = new THREE.Group(), H = map.size / 2, sky = kit.skies[map.sky];
+  buildRoot = root;
+  const L = { name: 'custom', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: !map.bw, flashlight: !!sky.torch };
+  const box = (x0, y0, z0, x1, y1, z1) => colliders.push(new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)));
+
+  // ground (runs off into the haze when the edge is open), ceiling, and a border you can't get past
+  const G = map.edge === 'open' ? map.size + 200 : map.size;
+  const ground = new THREE.Mesh(stripGeo(G, G, FLOORS[map.floor][1]), kit.floorMat(map.floor));
+  ground.receiveShadow = true; root.add(ground);
+  box(-H - 1, -1, -H - 1, H + 1, 0, H + 1);
+  if (map.ceiling) {
+    const c = new THREE.Mesh(stripGeo(map.size, map.size, 1.2), new THREE.MeshLambertMaterial({ map: TEX.stucco, color: 0xe8e4da, emissive: 0x4a4842 }));
+    c.rotation.x = Math.PI; c.position.y = CEILING; root.add(c);
+    box(-H - 1, CEILING, -H - 1, H + 1, CEILING + 1, H + 1);
+  }
+  box(-H - 1, -1, -H - 1, -H, 60, H + 1); box(H, -1, -H - 1, H + 1, 60, H + 1);
+  box(-H, -1, -H - 1, H, 60, -H); box(-H, -1, H, H, 60, H + 1);
+  const borderCount = colliders.length;
+
+  // everything in the map
+  const groups = [], lamps = [];
+  let door = null, spawn = null;
+  L.start = new THREE.Vector3(); L.startYaw = 0;
+  if (map.edge !== 'open') for (const r of [0, 1, 2, 3]) {
+    const s = r < 2 ? 1 : -1, b = kit.build({ k: 'wall', x: r % 2 ? s * (H + 0.1) : 0, z: r % 2 ? 0 : s * (H + 0.1), y: 0, r: r % 2, l: map.size + 0.2, h: 1, m: map.edge });
+    groups.push(b.group);
+  }
+  for (const i of map.items) {
+    if (i.k === 'start') { L.start.set(i.x, i.y, i.z); L.startYaw = i.r * Math.PI / 2; continue; }
+    if (i.k === 'eye' || i.k === 'tall') { spawn = i; continue; }
+    if (i.k === 'box') { L.memories.push(makeMemory(new THREE.Vector3(i.x, i.y + 0.42, i.z))); continue; }
+    const b = kit.build(i);
+    groups.push(b.group); colliders.push(...b.boxes);
+    if (i.k === 'exit') door = i;
+    if (i.k === 'lamp') lamps.push(new THREE.Vector3(i.x, i.y + 3.6, i.z));
+  }
+  const cards = groups.flatMap((g) => g.children.filter((m) => m.userData.face));
+  for (const m of kit.merge(groups)) root.add(m);
+  for (const g of groups) { for (const m of [...g.children]) if (!m.userData.face) { m.geometry.dispose(); g.remove(m); } if (g.children.length) root.add(g); }
+  // real light from the nearest few lamps only (each light costs a lot on a Quest)
+  const bulbs = lamps.slice(0, 3).map(() => { const p = new THREE.PointLight(0xffdf9e, 26, 15, 1.7); root.add(p); return p; });
+
+  // the way out: touch the door. With music boxes in the map it only works once you have found them all.
+  L.need = L.memories.length;
+  L.exitAlways = L.need === 0 && !!door;
+  L.exitPoint = door ? new THREE.Vector3(door.x, door.y + 0.8, door.z) : new THREE.Vector3(0, -999, 0);
+  L.exitGlow = new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,250,225,0.95)'), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  L.exitMaxOpacity = 0.55;
+  if (door) for (const s of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.4), L.exitGlow);
+    const a = door.r * Math.PI / 2;
+    m.position.set(door.x + Math.sin(a) * s * 0.19, door.y + 1.1, door.z + Math.cos(a) * s * 0.19); m.rotation.y = a; root.add(m);
+  }
+
+  // ---- the monster finds its way round walls: a grid of 25 cm squares, with the distance to the player worked
+  // out from the player's square a few times a second
+  const CELL = 0.25, N = Math.round(map.size / CELL) + 1, R0 = 0.3;
+  const solid = new Uint8Array(N * N), far = new Int32Array(N * N), queue = new Int32Array(N * N);
+  const cell = (v) => clamp(Math.round((v + H) / CELL), 0, N - 1);
+  let M = null;
+  if (spawn) {
+    M = L.monster = spawn.k === 'eye' ? stalker : watcher;
+    for (const b of colliders.slice(borderCount)) {
+      if (b.max.y < 0.3 || b.min.y > 1.7) continue;
+      const x0 = Math.max(0, Math.ceil((b.min.x - R0 + H) / CELL)), x1 = Math.min(N - 1, Math.floor((b.max.x + R0 + H) / CELL));
+      const z0 = Math.max(0, Math.ceil((b.min.z - R0 + H) / CELL)), z1 = Math.min(N - 1, Math.floor((b.max.z + R0 + H) / CELL));
+      for (let z = z0; z <= z1; z++) solid.fill(1, z * N + x0, z * N + x1 + 1);
+    }
+    if (M === watcher) { watcher.setShade(0); watcher.redEyes.visible = true; }
+  }
+  // free squares closest to (x, z)
+  const nearFree = (x, z, reach) => {
+    const cx = cell(x), cz = cell(z), k = Math.ceil(reach / CELL);
+    let best = Infinity, list = [];
+    for (let j = Math.max(0, cz - k); j <= Math.min(N - 1, cz + k); j++) for (let i = Math.max(0, cx - k); i <= Math.min(N - 1, cx + k); i++) {
+      const d = Math.hypot(i - cx, j - cz);
+      if (solid[j * N + i] || d > best + 1.2) continue;
+      if (d < best) best = d;
+      list.push([j * N + i, d]);
+    }
+    return list.filter(([, d]) => d <= best + 1.2).map(([c]) => c);
+  };
+  const spread = (x, z) => {
+    far.fill(-1);
+    let head = 0, tail = 0;
+    for (const c of nearFree(x, z, 3)) { far[c] = 0; queue[tail++] = c; }
+    while (head < tail) {
+      const c = queue[head++], i = c % N, d = far[c] + 1;
+      if (i > 0 && !solid[c - 1] && far[c - 1] < 0) { far[c - 1] = d; queue[tail++] = c - 1; }
+      if (i < N - 1 && !solid[c + 1] && far[c + 1] < 0) { far[c + 1] = d; queue[tail++] = c + 1; }
+      if (c >= N && !solid[c - N] && far[c - N] < 0) { far[c - N] = d; queue[tail++] = c - N; }
+      if (c < N * (N - 1) && !solid[c + N] && far[c + N] < 0) { far[c + N] = d; queue[tail++] = c + N; }
+    }
+  };
+  const clear = (x0, z0, x1, z1) => {
+    const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.12);
+    for (let k = 0; k <= n; k++) if (solid[cell(z0 + (z1 - z0) * k / (n || 1)) * N + cell(x0 + (x1 - x0) * k / (n || 1))]) return false;
+    return true;
+  };
+  // where to head next from (x, z), or null when there is no way through
+  const nextStep = (x, z, tx, tz) => {
+    if (clear(x, z, tx, tz)) return [tx, tz];
+    let c = cell(z) * N + cell(x);
+    if (solid[c]) {                                    // brushed a corner: step back onto the nearest free square
+      c = nearFree(x, z, 1)[0];
+      return c === undefined || far[c] < 0 ? null : [(c % N) * CELL - H, ((c / N) | 0) * CELL - H];
+    }
+    if (far[c] < 0) return null;
+    let aim = null;
+    for (let s = 0; s < 8 && far[c] > 0; s++) {
+      const i = c % N, j = (c / N) | 0;
+      let best = c;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const a = i + dx, b = j + dz;
+        if (a < 0 || b < 0 || a >= N || b >= N) continue;
+        const q = b * N + a;
+        if (far[q] < 0 || far[q] >= far[best]) continue;
+        if (dx && dz && (solid[j * N + a] || solid[b * N + i])) continue;      // don't cut across corners
+        best = q;
+      }
+      if (best === c) break;
+      c = best;
+      const p = [(c % N) * CELL - H, ((c / N) | 0) * CELL - H];
+      if (aim && !clear(x, z, p[0], p[1])) break;
+      aim = p;
+    }
+    return aim;
+  };
+  let thinkT = 0;
+  const speed = SPEEDS[map.speed];
+  L.stepMonster = (dt) => {
+    const w = M.group;
+    camera.getWorldPosition(_head);
+    _wHead.set(w.position.x, M.headY, w.position.z);
+    M.dist = Math.hypot(_head.x - w.position.x, _head.z - w.position.z);
+    camera.getWorldDirection(_fwd);
+    _wdir.copy(_wHead).sub(_head).normalize();
+    const visible = lineOfSight(_head, _wHead);
+    M.seen = visible && M.dist < 40 && _fwd.dot(_wdir) > Math.cos(0.75);
+    w.rotation.y = Math.atan2(_head.x - w.position.x, _head.z - w.position.z);
+    if (M.timer > 0) { M.timer -= dt; return; }
+    if (map.rule === 'always' || !M.seen) {
+      thinkT -= dt;
+      if (thinkT <= 0) { thinkT = 0.3; spread(_head.x, _head.z); }
+      const to = nextStep(w.position.x, w.position.z, _head.x, _head.z);
+      if (to) {
+        const dx = to[0] - w.position.x, dz = to[1] - w.position.z, d = Math.hypot(dx, dz);
+        if (d > 0.01) { const s = Math.min(d, speed * dt); w.position.x += dx / d * s; w.position.z += dz / d * s; }
+        M.stepTimer -= dt;
+        if (M.stepTimer <= 0) { M.stepTimer = 0.75; if (M.dist < 16) sfx.step(_wHead); }
+      }
+    }
+    if (M.dist < T.catchDist && _head.y < 3.4 && (visible || M.dist < 0.35)) caught();     // not through a wall
+  };
+  L.placeMonsterFar = () => {
+    M.timer = 5; thinkT = 0;
+    const c = nearFree(spawn.x, spawn.z, 4)[0];
+    M.group.position.set(c === undefined ? spawn.x : (c % N) * CELL - H, 0, c === undefined ? spawn.z : ((c / N) | 0) * CELL - H);
+  };
+  const _eyeP = new THREE.Vector3();
+  L.update = (dt, t) => {
+    camera.getWorldPosition(_eyeP);
+    kit.faceViewer(cards, _eyeP, t);
+    if (M === watcher) watcher.billboard();
+    if (bulbs.length) {
+      if (lamps.length > bulbs.length) lamps.sort((a, b) => a.distanceToSquared(_eyeP) - b.distanceToSquared(_eyeP));
+      bulbs.forEach((p, k) => p.position.copy(lamps[k]));
+    }
+  };
+  L.intro = []; L.exitText = []; L.hudText = ''; L.noMusic = L.need === 0;
+  L.wrap = () => {}; L.clampMonster = (p) => p;
+  L.dispose = () => { watcher.setShade(1); watcher.redEyes.visible = false; };
+  L.env = () => {
+    scene.background = sky.bg();
+    scene.fog = new THREE.Fog(...sky.fog);
+    hemi.color.set(sky.hemi[0]); hemi.groundColor.set(sky.hemi[1]); L.hemiBase = sky.hemi[2];
+    sun.color.set(sky.sun[0]); sun.intensity = map.ceiling ? 0 : sky.sun[1]; sun.castShadow = !map.ceiling && sky.sun[1] > 1.5;
+    L.sunOffset = sky.sun[2];
+    renderer.toneMapping = sky.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = sky.tone || 1;
+  };
+  L.next = 'custom'; L.onFinished = customDone;
+  buildRoot = scene;
+  return L;
+}
+
 // ================================================================ monsters
 const EYE_TEX = (() => { const t = photo('tunnel_eye.png'); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; })();
 // red screen wash for level 4 after 3:00 (camera child, so it shows in VR)
@@ -4044,7 +4239,7 @@ function loadLevel(name, withSeed) {
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
-  L = name === 'nursery' ? buildNurseryLevel() : name === 'party' ? buildPartyLevel() : name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  L = name === 'custom' ? buildCustomLevel(customMap) : name === 'nursery' ? buildNurseryLevel() : name === 'party' ? buildPartyLevel() : name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   groundAt = L.groundAt || null;
   L.env();
@@ -4204,6 +4399,7 @@ function doFinish() {
 
 const _hp = new THREE.Vector3();
 function stepPickups() {
+  const need = L.need !== undefined ? L.need : T.memories;   // your own maps can have any number of music boxes
   camera.getWorldPosition(_head);
   for (const m of L.memories) {
     if (m.taken) continue;
@@ -4217,13 +4413,13 @@ function stepPickups() {
       sfx.chime();
       for (const h of hands) haptic(h, 0.6, 120);
       updateCount();
-      if (found === T.memories) {
+      if (found === need) {
         say(L.exitText, 5);
         if (L.exitPanel) L.exitPanel.material.color.set(0xffffff);
-      } else say([`${found} / ${T.memories}`], 2);
+      } else say([`${found} / ${need}`], 2);
     }
   }
-  if (L.exitAlways || found === T.memories) {
+  if (L.exitAlways || found === need) {
     L.exitGlow.opacity = L.exitMaxOpacity * (0.75 + Math.sin(time * 3) * 0.25);
     let at = L.exitPoint.distanceTo(_head) < 1.0;
     for (const h of hands) if (h.has && handWorld(h, _hp).distanceTo(L.exitPoint) < 0.6) at = true;
@@ -4236,6 +4432,7 @@ const clock = new THREE.Clock();
 function loop() {
   const dt = Math.min(clock.getDelta(), 1 / 30);
   time += dt;
+  if (editor.isOpen) { editor.frame(dt, time); return; }
   staticMat.uniforms.time.value = time;
   stalker.anim(time);
   tvTint.uniforms.time.value = tvSnow.uniforms.time.value = time;
@@ -4261,7 +4458,7 @@ function loop() {
     sfx.hiss(M === stalker ? _wHead : null, threat);
     sfx.whisper(L.whisper ? L.whisper() : 0, _head);
     const nm = nearestMemory(_head);
-    sfx.music(L.noMusic ? null : nm ? nm.group.position : (L.exitAlways || found === T.memories ? L.exitPoint : null), threat);
+    sfx.music(L.noMusic ? null : nm ? nm.group.position : (L.exitAlways || found === (L.need !== undefined ? L.need : T.memories) ? L.exitPoint : null), threat);
     heartTimer -= dt;
     if (threat > 0.25 && heartTimer <= 0) { sfx.heartbeat(threat * 0.6); heartTimer = 1.1 - threat * 0.6; }
   } else if (state === 'caught') {
@@ -4282,6 +4479,7 @@ function loop() {
     fade.material.opacity = L.exitFadeAt !== undefined ? clamp((stateTimer - L.exitFadeAt) / 0.9, 0, 1) : clamp(stateTimer / 2.5, 0, 1);
     const hold = L.exitHold || (L.next === 'end' ? 9 : 3.5);
     if (stateTimer > hold) {
+      if (L.onFinished) { L.onFinished(); return; }
       const next = L.next === 'end' ? 'neighbourhood' : L.next;
       goToLevel(next); resetGame();
     }
@@ -4703,7 +4901,6 @@ const params = new URLSearchParams(location.search);
 loadLevel({ 2: 'tunnel', 3: 'void', 4: 'plain', 5: 'field', 6: 'bench', 7: 'hill', 8: 'party', 9: 'nursery' }[params.get('level')] || 'neighbourhood');
 rig.position.set(L.start.x, L.start.y, L.start.z);
 rig.rotation.y = L.startYaw;
-renderer.setAnimationLoop(loop);
 
 const menu = document.getElementById('menu');
 const vrBtn = document.getElementById('vrBtn');
@@ -4712,7 +4909,7 @@ const $ = (id) => document.getElementById(id);
 
 // main menu: pick single player, host (get a code to share) or join (type a friend's code), then start
 function showPanel(name) {
-  for (const p of ['modePanel', 'joinPanel', 'netPanel', 'playPanel']) $(p).hidden = true;
+  for (const p of ['modePanel', 'joinPanel', 'netPanel', 'playPanel', 'mapsPanel', 'getPanel']) $(p).hidden = true;
   for (const p of name) $(p).hidden = false;
 }
 function netStatus(t, ok) {
@@ -4750,8 +4947,74 @@ $('joinGo').addEventListener('click', doJoin);
 $('codeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
 for (const b of document.querySelectorAll('.backBtn')) b.addEventListener('click', () => {
   if (net) { location.reload(); return; }   // leaving a room: start clean
+  if (customMap) { useMap(null); showMaps(); return; }
   showPanel(['modePanel']);
 });
+
+// ---------------------------------------------------------------- my maps
+const editor = createEditor({ THREE, renderer, kit: mapKit, store, sendMap, encodeMap, peerOptions,
+  play: (map) => { editor.hide(); useMap(map, () => { leavePlay(); editor.resume(); }); $('backPlay').textContent = '\u2190 BACK TO BUILDING (press Esc, then click here)'; startDesktop(true); renderer.domElement.requestPointerLock(); },
+  exit: () => { applyTvLook(); useMap(null); menu.style.display = 'flex'; showMaps(); } });
+// load a saved map as the level to play (null: back to the normal game)
+function useMap(map, done = null) {
+  customMap = map && cleanMap(map); customDone = done;
+  $('playName').textContent = map ? map.name : '';
+  loadLevel(map ? 'custom' : 'neighbourhood');
+  rig.position.set(L.start.x, L.start.y, L.start.z); rig.rotation.y = L.startYaw;
+}
+// stop a desktop game and go quiet
+function leavePlay() {
+  state = 'menu'; desktop = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  hudEl.style.display = 'none'; $('cross').style.display = 'none'; $('backPlay').hidden = true;
+  fade.material.opacity = 0; pitch = 0;
+  camera.rotation.set(0, 0, 0);
+  for (const h of hands) h.mitt.visible = true;
+  sfx.threat(0, false); sfx.hiss(null, 0); sfx.whisper(0, _head); sfx.music(null, 0);
+}
+$('backPlay').addEventListener('click', () => { if (customDone) customDone(); else { leavePlay(); menu.style.display = 'flex'; } });
+function showMaps() {
+  showPanel(['mapsPanel']);
+  const list = $('mapList'); list.textContent = '';
+  const maps = store.all();
+  if (!maps.length) { const p = document.createElement('p'); p.className = 'small'; p.textContent = 'no maps yet'; list.append(p); }
+  for (const m of maps) {
+    const row = document.createElement('div'), name = document.createElement('span');
+    name.textContent = m.name; row.append(name);
+    const act = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.addEventListener('click', () => fn(b)); row.append(b); };
+    act('PLAY', () => { useMap(m); showPanel(['playPanel']); });
+    act('EDIT', () => { menu.style.display = 'none'; editor.open(m); });
+    act('DELETE', (b) => {                       // press twice, so a slip never loses a map
+      if (b.dataset.sure) { store.remove(m.id); showMaps(); return; }
+      b.dataset.sure = '1'; b.textContent = 'SURE?';
+      setTimeout(() => { delete b.dataset.sure; b.textContent = 'DELETE'; }, 3000);
+    });
+    list.append(row);
+  }
+}
+$('mapsBtn').addEventListener('click', showMaps);
+$('newMapBtn').addEventListener('click', () => { menu.style.display = 'none'; editor.open(null); });
+$('getBtn').addEventListener('click', () => { showPanel(['getPanel']); $('getMsg').textContent = ''; $('getIn').value = ''; $('getIn').focus(); });
+$('getIn').addEventListener('input', () => { $('getIn').value = $('getIn').value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); });
+async function fetchMap() {
+  const code = $('getIn').value;
+  if (code.length !== 4) { $('getMsg').textContent = 'codes are 4 letters'; return; }
+  if (typeof Peer === 'undefined') { $('getMsg').textContent = 'sending could not load, check your internet'; return; }
+  $('getGo').disabled = true; $('getMsg').textContent = 'getting the map\u2026';
+  try { store.receive(await getMap(code, peerOptions())); showMaps(); } catch (e) { $('getMsg').textContent = e.message; }
+  $('getGo').disabled = false;
+}
+$('getGo').addEventListener('click', fetchMap);
+$('getIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') fetchMap(); });
+$('getBack').addEventListener('click', showMaps);
+// a map link: keep the map and offer to play it
+async function mapFromLink() {
+  const m = /^#map=(.+)$/.exec(location.hash);
+  if (!m || state !== 'menu' || editor.isOpen) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  try { const map = store.receive(await decodeMap(m[1])); useMap(map); showPanel(['playPanel']); } catch (e) { showMaps(); $('mapsMsg').textContent = 'that map link is broken or cut short'; }
+}
+addEventListener('hashchange', mapFromLink);
 
 function startXR() {
   sfx.init();
@@ -4789,13 +5052,16 @@ function startDesktop(withAudio = true) {
   document.getElementById('cross').style.display = 'block';
   // old black-and-white picture (CSS only reaches the desktop window; in VR the tv layers' sepia tint and static do the job)
   applyTvLook();
+  $('backPlay').hidden = !customMap;
   resetGame();
 }
-deskBtn.addEventListener('click', () => startDesktop(true));
+deskBtn.addEventListener('click', () => { $('backPlay').textContent = '\u2190 BACK TO THE MENU (press Esc, then click here)'; startDesktop(true); });
+mapFromLink();
+renderer.setAnimationLoop(loop);
 
 // test hooks (used by the automated check; harmless in play)
 window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
   stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, stepOwnArms, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; }, setView: (y, p) => { yaw = y; pitch = p; },
-  get L() { return L; }, get state() { return state; }, get found() { return found; } };
+  editor, useMap, store, cleanMap, mapKit, get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);

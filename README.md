@@ -12,6 +12,19 @@ A small dreamcore VR horror game. You move only with your hands: put them on the
 - **Level 8, the party:** (designed by Claude when Darren said "surprise me", made dreamcore at his request.) A children's birthday party that has come apart in a dream. There's no ceiling, only a soft pink-to-baby-blue sky with big clouds. The red striped walls stand in broken, jagged pieces with empty white doorframes between them, some glowing, and lit doors float out over a still, glassy pink floor of water that runs off into haze. Grey padded folding chairs sit in rows on a black confetti carpet while more of them drift in the air, dust motes float up, and yellow smiley foil balloons bob around. On the stage, under a wonky "happy birthday again" banner, a giant three-tier pink cake with 8 lit candles. A music box plays Happy Birthday (public domain) from the cake, and every time round it gets slower and flatter. On arrival `make a wish` types itself on your screen and gets backspaced away. Any chair you aren't looking at turns to face you, and eight balloons drift after you at head height, staying just out of reach and slowly creeping closer. Climb onto the stage and get right up to the cake: the candles blow out one by one, the music stops, and the sky and everything else goes black. Only the balloons' smiles are left glowing in the dark; they pop one by one, something laughs, and you wake up somewhere else. Jump straight there with `?level=8`.
 - **Level 9, the nursery:** (made to match Darren's picture.) Blowing out the cake's candles leads here. A narrow, very tall room seen from low down: a big soft curving wall with fine white-and-blue pinstripes on the left, a plain pale wall on the right, the far part painted blue-grey with soft white clouds on the walls and ceiling, a white balcony across the back at half height with a solid parapet, one thick round white pillar, a dark arched doorway with a thin rainbow trim on the ground and a softly lit one up on the balcony, a mint green floor with a few shiny balls and a toy rainbow in the corner, all under the grainy TV look. A slow music box plays Twinkle Twinkle Little Star (public domain) from upstairs. Walk into either doorway to go on (back to level 1 for now). Jump straight there with `?level=9`.
 
+## Make your own map
+
+Press **MY MAPS** in the main menu, then **+ MAKE A NEW MAP**. You build with a mouse and keyboard on a computer.
+
+- **Walls:** drag to draw a wall or a whole room. Click a wall with the Doorway tool to cut an opening.
+- **Game:** where you start, the exit door, one monster (the winged eye or the tall figure) and music boxes. Touching the exit door is how you escape. If there are music boxes, the door only works once you have found them all.
+- **Props and weird things:** click to place, R turns them, and they stack on top of each other.
+- **Right-hand panel:** wall style and height, map size, floor, sky, edge, ceiling, black and white, and how the monster moves. The monster walks round walls and through doorways, and can't catch you through a wall.
+- Right-drag turns the view, the wheel zooms, WASD moves around, Ctrl+Z undoes. Every change is saved in that browser as you make it.
+- **Play** tries the map straight away. **Send to headset** shows 4 letters: in the headset press MY MAPS, "get a map with a code", and type them. The map is then saved on the headset too. **Copy a link instead** makes a link that holds the whole map.
+
+Your own maps are single player for now. `maps.js` holds what a map is and everything you can place, `editor.js` is the builder screen, and `buildCustomLevel` in `game.js` turns a map into a level.
+
 ## Files
 
 - `index.html` is the page and start menu.
