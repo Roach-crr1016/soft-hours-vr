@@ -2,7 +2,7 @@
 // Movement: hands-only push locomotion. Your hands stick to whatever they touch,
 // and moving a stuck hand moves your body the opposite way. Let go mid-push to fling.
 import * as THREE from 'three';
-import { createKit, store, cleanMap, encodeMap, decodeMap, sendMap, getMap, readGameMaps, CEILING, SPEEDS, FLOORS } from './maps.js';
+import { createKit, store, cleanMap, encodeMap, decodeMap, sendMap, getMap, readGameMaps, library, newBaseMap, BASES, CEILING, SPEEDS, FLOORS } from './maps.js';
 import { createEditor } from './editor.js';
 
 // ---------------------------------------------------------------- tuning
@@ -3145,6 +3145,9 @@ function buildNurseryLevel() {
 // Turns a map made in the map maker (editor.js, maps.js) into a playable level.
 let customMap = null;      // the map being played, or null
 let gameMaps = [];         // Darren's maps that are part of the game: level 10, 11, ... (read from levels/ at startup)
+let gameMods = {};         // his changes to the game's own levels, by level name
+let tryMod = null;         // changes to one of those levels being tried out from the map maker
+let bare = false;          // build a level without any changes (the map maker draws them itself)
 let customDone = null;     // where to go after escaping; null = play the map again
 let kitCache = null;
 const mapKit = () => kitCache || (kitCache = createKit({ PHOTO, TEX, photoMat, canvasTex, boxGeo, photo, houseParts, HOUSE_BOXES, HOUSE_COLORS, EYE_TEX, glowTex }));
@@ -3152,12 +3155,13 @@ const mapKit = () => kitCache || (kitCache = createKit({ PHOTO, TEX, photoMat, c
 function buildCustomLevel(map, index = -1) {      // index: its place among the added levels, or -1 when just trying a map
   const kit = mapKit(), root = new THREE.Group(), H = map.size / 2, sky = kit.skies[map.sky];
   buildRoot = root;
+  kit.setAssets(map);
   const L = { name: 'custom', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: !map.bw, flashlight: !!sky.torch };
   const box = (x0, y0, z0, x1, y1, z1) => colliders.push(new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)));
 
   // ground (runs off into the haze when the edge is open), ceiling, and a border you can't get past
   const G = map.edge === 'open' ? map.size + 200 : map.size;
-  const ground = new THREE.Mesh(stripGeo(G, G, FLOORS[map.floor][1]), kit.floorMat(map.floor));
+  const ground = new THREE.Mesh(stripGeo(G, G, kit.tileOf(map.floor, FLOORS)), kit.floorMat(map.floor));
   ground.receiveShadow = true; root.add(ground);
   box(-H - 1, -1, -H - 1, H + 1, 0, H + 1);
   if (map.ceiling) {
@@ -3342,6 +3346,31 @@ function buildCustomLevel(map, index = -1) {      // index: its place among the 
   if (index < 0) { L.next = 'custom'; L.onFinished = customDone; } else L.next = index + 1 < gameMaps.length ? 'map' + (index + 1) : 'end';
   buildRoot = scene;
   return L;
+}
+
+// Darren's changes to one of the game's own levels: things added to it and surfaces repainted
+function applyMod(L, map) {
+  const kit = mapKit(), groups = [], lamps = [], W = L.tile;
+  kit.setAssets(map);
+  const putBack = kit.repaint(kit.surfaces(L.root), map.paint);
+  const copies = W ? [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => [i * W, j * W])) : [[0, 0]];      // the endless street repeats
+  for (const [dx, dz] of copies) for (const i of map.items) {
+    const b = kit.build({ ...i, x: i.x + dx, z: i.z + dz });
+    groups.push(b.group); colliders.push(...b.boxes);
+    if (i.k === 'lamp') lamps.push(new THREE.Vector3(i.x + dx, i.y + 3.6, i.z + dz));
+  }
+  const cards = groups.flatMap((g) => g.children.filter((m) => m.userData.face));
+  for (const m of kit.merge(groups)) L.root.add(m);
+  for (const g of groups) { for (const m of [...g.children]) if (!m.userData.face) { m.geometry.dispose(); g.remove(m); } if (g.children.length) L.root.add(g); }
+  const bulbs = lamps.slice(0, 2).map(() => { const p = new THREE.PointLight(0xffdf9e, 26, 15, 1.7); L.root.add(p); return p; });
+  const update = L.update, dispose = L.dispose, eye = new THREE.Vector3();
+  L.update = (dt, t) => {
+    if (update) update(dt, t);
+    camera.getWorldPosition(eye);
+    kit.faceViewer(cards, eye, t);
+    if (bulbs.length) { lamps.sort((a, b) => a.distanceToSquared(eye) - b.distanceToSquared(eye)); bulbs.forEach((p, k) => p.position.copy(lamps[k])); }
+  };
+  L.dispose = () => { putBack(); if (dispose) dispose(); };
 }
 
 // ================================================================ monsters
@@ -4247,10 +4276,14 @@ function loadLevel(name, withSeed) {
   if (L) { scene.remove(L.root); disposeTree(L.root); if (L.monster) L.monster.group.visible = false; if (L.dispose) L.dispose(); }
   colliders.length = 0;
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
+  const mod = bare ? null : tryMod && tryMod.base === name ? tryMod : gameMods[name];
+  if (mod || bare) seed = 20261222;                         // a changed level is laid out the same way every time, so the changes fit it
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
   const added = /^map(\d+)$/.exec(name);                    // 'map0' is level 10
   L = added ? buildCustomLevel(gameMaps[added[1]], +added[1]) : name === 'custom' ? buildCustomLevel(customMap) : name === 'nursery' ? buildNurseryLevel() : name === 'party' ? buildPartyLevel() : name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  if (mod) applyMod(L, mod);
+  if (tryMod) L.onFinished = customDone;
   scene.add(L.root);
   groundAt = L.groundAt || null;
   L.env();
@@ -4480,6 +4513,7 @@ function loop() {
       fade.material.opacity = clamp((stateTimer - 0.9) / 0.5, 0, 1);
     }
     if (stateTimer > (L.caughtHold || 2.6)) {
+      if (tryMod && L.onFinished && L.caughtNext && L.caughtNext !== levelName) { L.onFinished(); return; }
       if (L.caughtNext) goToLevel(L.caughtNext);   // level 1: being caught is the way out
       resetGame();
     }
@@ -4959,19 +4993,23 @@ $('joinGo').addEventListener('click', doJoin);
 $('codeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
 for (const b of document.querySelectorAll('.backBtn')) b.addEventListener('click', () => {
   if (net) { location.reload(); return; }   // leaving a room: start clean
-  if (customMap || /^map/.test(levelName)) { useMap(null); if (isMaker()) { showMaps(); return; } }
+  if (customMap || tryMod || picked) { useMap(null); if (isMaker()) { showMaps(); return; } }
   showPanel(['modePanel']);
 });
 
 // ---------------------------------------------------------------- my maps
-const editor = createEditor({ THREE, renderer, kit: mapKit, store, sendMap, encodeMap, peerOptions,
+const editor = createEditor({ THREE, renderer, kit: mapKit, store, library, sendMap, encodeMap, peerOptions,
+  openBase: (name) => { bare = true; loadLevel(name); bare = false; rig.visible = false; stalker.group.visible = watcher.group.visible = false; scene.fog = null; hemi.intensity = 2.4; return { scene, L }; },
+  closeBase: () => { rig.visible = true; },
   play: (map) => { editor.hide(); useMap(map, () => { leavePlay(); editor.resume(); }); $('backPlay').textContent = '\u2190 BACK TO BUILDING (press Esc, then click here)'; startDesktop(true); renderer.domElement.requestPointerLock(); },
   exit: () => { applyTvLook(); useMap(null); menu.style.display = 'flex'; showMaps(); } });
+let picked = false;        // a level was picked from the map maker's list
 // load a saved map as the level to play (null: back to the normal game)
 function useMap(map, done = null) {
-  customMap = map && cleanMap(map); customDone = done;
+  const m = map && cleanMap(map);
+  customMap = m && !m.base ? m : null; tryMod = m && m.base ? m : null; customDone = done; picked = false;
   $('playName').textContent = map ? map.name : '';
-  loadLevel(map ? 'custom' : 'neighbourhood');
+  loadLevel(customMap ? 'custom' : tryMod ? tryMod.base : 'neighbourhood');
   rig.position.set(L.start.x, L.start.y, L.start.z); rig.rotation.y = L.startYaw;
 }
 // stop a desktop game and go quiet
@@ -5021,11 +5059,18 @@ async function publish(name, text, removing) {
   showPanel(['addPanel']);
   $('addTitle').textContent = removing ? `Take "${name}" out of the game` : `Add "${name}" to the game`;
   $('addLink').hidden = true; $('addMsg').textContent = 'getting it ready\u2026';
-  const file = `levels/${await nextLevelFile()}.txt`, base = `https://github.com/${REPO}/new/main?filename=${encodeURIComponent(file)}`;
+  const n = await nextLevelFile(), file = `levels/${n}.txt`, base = `https://github.com/${REPO}/new/main?filename=${encodeURIComponent(file)}`;
   const full = `${base}&value=${encodeURIComponent(text)}`, fits = full.length < 7000;
+  $('addSave').hidden = true;
   let copied = true;
   try { await navigator.clipboard.writeText(text); } catch (e) { copied = false; }        // a spare copy, in case GitHub's box comes up empty
-  if (!fits && !copied) { $('addMsg').textContent = 'this map is too big to fill in for you, and copying it failed'; return; }
+  if (text.length > 40000 || (!fits && !copied)) {                            // pictures make a map too big to paste: hand it over as a file
+    if (($('addSave').getAttribute('href') || '').startsWith('blob:')) URL.revokeObjectURL($('addSave').href);
+    $('addSave').href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); $('addSave').download = `${n}.txt`; $('addSave').hidden = false;
+    $('addLink').href = `https://github.com/${REPO}/upload/main/levels`; $('addLink').hidden = false;
+    $('addMsg').textContent = `First press SAVE THE MAP FILE. Then press OPEN GITHUB, drag the file ${n}.txt from your Downloads onto that page, and press the green "Commit changes" button. Keep the name ${n}.txt. Everyone gets the change a few minutes later.`;
+    return;
+  }
   $('addLink').href = fits ? full : base; $('addLink').hidden = false;
   $('addMsg').textContent = (copied ? 'If the big box on GitHub is empty, paste into it (your map is already copied). ' : '')
     + 'On GitHub, press the green "Commit changes" button, then press it again. Everyone gets the change a few minutes later.';
@@ -5035,32 +5080,39 @@ $('addBack').addEventListener('click', showMaps);
 function showMaps() {
   if (!isMaker()) { showPanel(['makerPanel']); $('makerIn').focus(); return; }
   showPanel(['mapsPanel']); $('mapsMsg').textContent = '';
-  const list = $('mapList'); list.textContent = '';
-  const maps = store.all();
+  const all = store.all(), same = (a, b) => JSON.stringify({ ...a, t: 0 }) === JSON.stringify({ ...b, t: 0 });
+  const row = (box, label, ...acts) => {
+    const r = document.createElement('div'), name = document.createElement('span');
+    name.textContent = label; r.append(name);
+    for (const a of acts) if (a) { const b = document.createElement('button'); b.textContent = a[0]; b.addEventListener('click', () => a[1](b)); r.append(b); }
+    box.append(r);
+  };
+  // press twice, so a slip never loses a map
+  const sure = (label, fn) => [label, (b) => {
+    if (b.dataset.sure) { fn(); return; }
+    b.dataset.sure = '1'; b.textContent = 'SURE?';
+    setTimeout(() => { delete b.dataset.sure; b.textContent = label; }, 3000);
+  }];
+  const edit = (m) => { menu.style.display = 'none'; editor.open(m); };
+  const put = (label, m) => [label, async () => publish(m.name, 'add ' + await encodeMap(m), false)];
+  const playLevel = (name, label) => ['PLAY', () => { useMap(null); picked = true; goToLevel(name); $('playName').textContent = label; showPanel(['playPanel']); }];
+
+  const list = $('mapList'), maps = all.filter((m) => !m.base); list.textContent = '';
   if (!maps.length) { const p = document.createElement('p'); p.className = 'small'; p.textContent = 'no maps yet'; list.append(p); }
-  for (const m of maps) {
-    const row = document.createElement('div'), name = document.createElement('span');
-    name.textContent = m.name; row.append(name);
-    const act = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.addEventListener('click', () => fn(b)); row.append(b); };
-    act('PLAY', () => { useMap(m); showPanel(['playPanel']); });
-    act('EDIT', () => { menu.style.display = 'none'; editor.open(m); });
-    act(gameMaps.some((g) => g.id === m.id) ? 'UPDATE LEVEL' : 'ADD TO GAME', async () => publish(m.name, 'add ' + await encodeMap(m), false));
-    act('DELETE', (b) => {                       // press twice, so a slip never loses a map
-      if (b.dataset.sure) { store.remove(m.id); showMaps(); return; }
-      b.dataset.sure = '1'; b.textContent = 'SURE?';
-      setTimeout(() => { delete b.dataset.sure; b.textContent = 'DELETE'; }, 3000);
-    });
-    list.append(row);
-  }
+  for (const m of maps) row(list, m.name, ['PLAY', () => { useMap(m); showPanel(['playPanel']); }], ['EDIT', () => edit(m)],
+    put(gameMaps.some((g) => g.id === m.id) ? 'UPDATE LEVEL' : 'ADD TO GAME', m), sure('DELETE', () => { store.remove(m.id); showMaps(); }));
+
   const lv = $('levelList'); lv.textContent = '';
-  gameMaps.forEach((m, i) => {
-    const row = document.createElement('div'), name = document.createElement('span'), go = document.createElement('button'), out = document.createElement('button');
-    name.textContent = `Level ${10 + i}: ${m.name}`; go.textContent = 'PLAY'; out.textContent = 'TAKE OUT';
-    go.addEventListener('click', () => { goToLevel('map' + i); $('playName').textContent = m.name; showPanel(['playPanel']); });
-    out.addEventListener('click', () => publish(m.name, 'remove ' + m.id, true));
-    row.append(name, go, out); lv.append(row);
+  Object.keys(BASES).forEach((base, i) => {
+    const mine = all.find((m) => m.base === base), live = gameMods[base], now = mine || live;
+    row(lv, `Level ${i + 1}: ${BASES[base]}`, now ? ['PLAY', () => { useMap(now); showPanel(['playPanel']); }] : playLevel(base, BASES[base]),
+      ['EDIT', () => edit(now || newBaseMap(base))],
+      mine && !(live && same(mine, live)) && put(live ? 'UPDATE LEVEL' : 'ADD TO GAME', mine),
+      mine && !live && sure('UNDO EDITS', () => { store.remove(mine.id); showMaps(); }),
+      live && sure('UNDO EDITS', () => { if (mine) store.remove(mine.id); publish(`${BASES[base]} changes`, 'remove ' + live.id, true); }));
   });
-  $('levelHead').hidden = !gameMaps.length;
+  gameMaps.forEach((m, i) => row(lv, `Level ${10 + i}: ${m.name}`, playLevel('map' + i, m.name),
+    ['EDIT', () => edit(all.find((o) => o.id === m.id) || m)], ['TAKE OUT', () => publish(m.name, 'remove ' + m.id, true)]));
 }
 $('mapsBtn').addEventListener('click', showMaps);
 $('newMapBtn').addEventListener('click', () => { menu.style.display = 'none'; editor.open(null); });
@@ -5122,13 +5174,14 @@ function startDesktop(withAudio = true) {
   document.getElementById('cross').style.display = 'block';
   // old black-and-white picture (CSS only reaches the desktop window; in VR the tv layers' sepia tint and static do the job)
   applyTvLook();
-  $('backPlay').hidden = !customMap;
+  $('backPlay').hidden = !customMap && !tryMod && !picked;
   resetGame();
 }
 deskBtn.addEventListener('click', () => { $('backPlay').textContent = '\u2190 BACK TO THE MENU (press Esc, then click here)'; startDesktop(true); });
 mapFromLink();
 readGameMaps().then((r) => {
-  gameMaps = r.maps;
+  gameMaps = r.maps; gameMods = r.mods;
+  if (gameMods[levelName] && state === 'menu' && !customMap && !tryMod && !editor.isOpen) goToLevel(levelName);     // built before his changes arrived
   const n = Number(params.get('level')) - 10;                        // ?level=10 and up
   if (gameMaps[n] && state === 'menu' && !customMap && !editor.isOpen) goToLevel('map' + n);
 });
@@ -5138,5 +5191,5 @@ renderer.setAnimationLoop(loop);
 window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
   stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, stepOwnArms, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; }, setView: (y, p) => { yaw = y; pitch = p; },
-  editor, useMap, goToLevel, showMaps, get gameMaps() { return gameMaps; }, store, cleanMap, mapKit, get L() { return L; }, get state() { return state; }, get found() { return found; } };
+  editor, useMap, get gameMods() { return gameMods; }, goToLevel, showMaps, get gameMaps() { return gameMaps; }, store, cleanMap, mapKit, get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);

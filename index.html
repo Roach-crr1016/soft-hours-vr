@@ -27,10 +27,10 @@
     border-radius: 18px; background: #fff6fb; color: #7a5f92; font-family: inherit; text-transform: uppercase; }
   #codeShow { font-size: 72px; letter-spacing: 22px; color: #8a6fa0; margin: 0 0 4px 22px; }
   #makerIn { font: 20px inherit; font-family: inherit; width: 300px; padding: 10px 14px; text-align: center; border: 2px solid #b79ccc; border-radius: 18px; background: #fff6fb; color: #7a5f92; }
-  #addLink { margin: 10px; padding: 14px 34px; font-size: 20px; border: 2px solid #b79ccc; border-radius: 30px; background: #fff6fb; color: #7a5f92; letter-spacing: 3px; text-decoration: none; }
-  #addLink[hidden], #levelHead[hidden] { display: none; }
+  #addLink, #addSave { margin: 10px; padding: 14px 34px; font-size: 20px; border: 2px solid #b79ccc; border-radius: 30px; background: #fff6fb; color: #7a5f92; letter-spacing: 3px; text-decoration: none; }
+  #addLink[hidden], #addSave[hidden] { display: none; }
   #playName, #addTitle { font-size: 26px; color: #8a6fa0; }
-  #mapList, #levelList { max-height: 22vh; overflow-y: auto; margin: 6px 0; }
+  #mapList, #levelList { max-height: 26vh; overflow-y: auto; margin: 6px 0; }
   #mapList div, #levelList div { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 4px 8px; }
   #mapList span, #levelList span { flex: 1; min-width: 180px; max-width: 280px; text-align: left; font-size: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #mapList button, #levelList button { margin: 0; padding: 8px 16px; font-size: 14px; letter-spacing: 1px; min-width: 88px; }
@@ -79,7 +79,7 @@
     <button id="newMapBtn">+ MAKE A NEW MAP</button>
     <div id="mapList"></div>
     <button id="getBtn" class="link">get a map with a code</button>
-    <p id="levelHead">Your maps in the game</p>
+    <p id="levelHead">The game's levels</p>
     <div id="levelList"></div>
     <p id="mapsMsg" class="small"></p>
     <button class="backBtn link">back</button>
@@ -95,6 +95,7 @@
 
   <div id="addPanel" class="panel" hidden>
     <p id="addTitle"></p>
+    <a id="addSave" hidden>SAVE THE MAP FILE</a>
     <a id="addLink" target="_blank" rel="noopener" hidden>OPEN GITHUB</a>
     <p id="addMsg" role="status"></p>
     <button id="addBack" class="link">back</button>

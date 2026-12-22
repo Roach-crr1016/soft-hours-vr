@@ -20,6 +20,9 @@ Only the game's owner makes maps: press **map maker** in the main menu, type the
 - **Game:** where you start, the exit door, one monster (the winged eye or the tall figure) and music boxes. Touching the exit door is how you escape. If there are music boxes, the door only works once you have found them all.
 - **Props and weird things:** click to place, R turns them, and they stack on top of each other.
 - **Right-hand panel:** wall style and height, map size, floor, sky, edge, ceiling, black and white, and how the monster moves. The monster walks round walls and through doorways, and can't catch you through a wall.
+- **Your own textures:** upload a picture or draw one, then use it on walls, floors, the edge of the map or with **Paint**. "Cut out background" makes the plain background see-through.
+- **Your own things:** a flat picture, box, ball or tube with any texture and size. Textures and things are kept in your browser for every map, and each map carries copies of the ones it uses.
+- **Editing the game's levels:** levels 1 to 9 can be opened from the list to add things and repaint surfaces. The parts already in those levels can't be moved or erased here, and their monsters walk through things you add. Maps you added can be edited fully.
 - Right-drag turns the view, the wheel zooms, WASD moves around, Ctrl+Z undoes. Every change is saved in that browser as you make it.
 - **Play** tries the map straight away. **Send to headset** shows 4 letters: in the headset press map maker, "get a map with a code", and type them. The map is then saved on the headset too. **Copy a link instead** makes a link that holds the whole map.
 
@@ -27,7 +30,7 @@ Only the game's owner makes maps: press **map maker** in the main menu, type the
 
 To change the password, replace `MAKER_HASH` in `game.js` with the PBKDF2-SHA-256 hash of the new one (salt `soft-hours-maker`, 300,000 rounds, hex).
 
-Added levels work in multiplayer; maps you are only trying out are single player. `maps.js` holds what a map is and everything you can place, `editor.js` is the builder screen, and `buildCustomLevel` in `game.js` turns a map into a level.
+Added levels work in multiplayer; maps you are only trying out are single player. `maps.js` holds what a map is and everything you can place, `editor.js` is the builder screen, `makers.js` the texture and thing windows, and `buildCustomLevel` in `game.js` turns a map into a level.
 
 ## Files
 

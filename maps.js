@@ -52,7 +52,14 @@ export const KINDS = {
   bigeye: { label: 'Giant eye', group: 'Weird' },
   cloud: { label: 'Cloud', group: 'Weird' },
   smile: { label: 'Smiley sun', group: 'Weird' },
+  own: { label: 'My thing', hidden: true },        // something you made yourself: item.a says which
 };
+export const SHAPES = { card: 'Flat picture (turns to face you)', sign: 'Flat picture (stays put)', box: 'Box', ball: 'Ball', tube: 'Tube' };
+// the game's own levels, which can have things added and surfaces repainted
+export const BASES = { neighbourhood: 'The neighbourhood', tunnel: 'The tunnel', void: 'The black room', plain: 'The grassy plain', field: 'The crop field',
+  bench: 'The bench', hill: 'The hill', party: 'The party', nursery: 'The nursery' };
+export const REACH = 310;                        // how far from the middle things can go in one of those levels
+export const maxItems = (m) => (m.base === 'neighbourhood' ? 150 : MAX_ITEMS);      // the street is drawn nine times over
 
 // ---------------------------------------------------------------- map data
 const num = (v, a, b, d) => (Number.isFinite(+v) ? Math.max(a, Math.min(b, Math.round(+v * 1000) / 1000)) : d);
@@ -64,28 +71,71 @@ export function newMap(name = 'My map') {
     speed: 'normal', rule: 'look', items: [{ k: 'start', x: 0, y: 0, z: 10, r: 0 }] };
 }
 
+// ---- pictures and things you made. A map carries its own copy of the ones it uses, so it works anywhere.
+const MAX_PIC = 150000, MAX_PICS = 16, MAX_THINGS = 40;
+const text = (v, d) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40) || d;
+export function cleanAssets(m) {
+  const pics = [], things = [], seen = new Set();
+  for (const p of (Array.isArray(m.pics) ? m.pics : []).slice(0, 200)) {
+    if (!p || !/^p[0-9a-f]{16}$/.test(p.id) || seen.has(p.id) || typeof p.d !== 'string' || p.d.length > MAX_PIC || !/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(p.d)) continue;
+    seen.add(p.id); pics.push({ id: p.id, n: text(p.n, 'My texture'), d: p.d, t: num(p.t, 0.25, 20, 2) });
+  }
+  for (const a of (Array.isArray(m.things) ? m.things : []).slice(0, 200)) {
+    if (!a || !/^a[0-9a-f]{16}$/.test(a.id) || seen.has(a.id)) continue;
+    seen.add(a.id);
+    things.push({ id: a.id, n: text(a.n, 'My thing'), s: oneOf(a.s, SHAPES, 'box'), p: seen.has(a.p) && a.p[0] === 'p' ? a.p : oneOf(a.p, LOOKS, 'concrete'),
+      w: num(a.w, 0.1, 20, 1), h: num(a.h, 0.1, 20, 1), d: num(a.d, 0.1, 20, 1), solid: a.solid !== false });
+  }
+  return { pics, things };
+}
+// just the pictures and things this map really uses
+export function usedAssets(map, lib) {
+  const things = lib.things.filter((a) => map.items.some((i) => i.a === a.id));
+  const names = new Set([map.floor, map.edge, ...map.items.map((i) => i.m), ...(map.paint || []).map((p) => p.m), ...things.map((a) => a.p)]);
+  return { pics: lib.pics.filter((p) => names.has(p.id)), things };
+}
+const LIB = 'softhours.mine';
+export const library = {
+  load() { try { return cleanAssets(JSON.parse(localStorage.getItem(LIB) || '{}')); } catch (e) { return { pics: [], things: [] }; } },
+  save(lib) { localStorage.setItem(LIB, JSON.stringify({ pics: lib.pics, things: lib.things })); },
+};
+export function newBaseMap(base) { return { v: 1, id: newId(), t: Date.now(), name: BASES[base], base, items: [], paint: [], pics: [], things: [] }; }
+
 // Maps arrive from links and other people's computers, so never trust one: keep only known fields, in range.
 export function cleanMap(m) {
   if (!m || typeof m !== 'object' || !Array.isArray(m.items)) throw new Error('not a map');
-  const size = SIZES.includes(+m.size) ? +m.size : 40, H = size / 2;
+  const base = oneOf(m.base, BASES, ''), size = SIZES.includes(+m.size) ? +m.size : 40, H = base ? REACH : size / 2, y0 = base ? -60 : 0, y1 = base ? 200 : 30;
+  const mine = cleanAssets(m);
+  mine.pics.length = Math.min(mine.pics.length, MAX_PICS); mine.things.length = Math.min(mine.things.length, MAX_THINGS);
+  const pics = new Set(mine.pics.map((p) => p.id)), things = new Set(mine.things.map((a) => a.id));
+  for (const a of mine.things) if (/^p[0-9a-f]{16}$/.test(a.p) && !pics.has(a.p)) a.p = 'concrete';
+  const surface = (v, table, d) => (pics.has(v) ? v : oneOf(v, table, d));
   const out = {
     v: 1, id: /^[0-9a-f]{16}$/.test(m.id) ? m.id : newId(), t: num(m.t, 0, 1e14, 0),
-    name: (typeof m.name === 'string' ? m.name : '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40) || 'My map',
-    size, floor: oneOf(m.floor, FLOORS, 'grass'), sky: oneOf(m.sky, SKIES, 'sunset'),
-    edge: m.edge === 'open' ? 'open' : oneOf(m.edge, LOOKS, 'brick'), ceiling: !!m.ceiling, bw: !!m.bw,
-    speed: oneOf(m.speed, SPEEDS, 'normal'), rule: m.rule === 'always' ? 'always' : 'look', items: [],
+    name: text(m.name, 'My map'),
+    size, floor: surface(m.floor, FLOORS, 'grass'), sky: oneOf(m.sky, SKIES, 'sunset'),
+    edge: m.edge === 'open' ? 'open' : surface(m.edge, LOOKS, 'brick'), ceiling: !!m.ceiling, bw: !!m.bw,
+    speed: oneOf(m.speed, SPEEDS, 'normal'), rule: m.rule === 'always' ? 'always' : 'look', items: [], ...mine,
   };
+  if (base) {
+    for (const k of ['size', 'floor', 'sky', 'edge', 'ceiling', 'bw', 'speed', 'rule']) delete out[k];
+    out.base = base;
+    out.paint = (Array.isArray(m.paint) ? m.paint : []).slice(0, 100).filter((p) => p && typeof p.i === 'string' && /^[\w:#]{1,60}$/.test(p.i)).map((p) => ({ i: p.i, m: surface(p.m, LOOKS, 'concrete') }));
+  }
   const once = new Set();
-  for (const i of m.items.slice(0, MAX_ITEMS)) {
+  for (const i of m.items.slice(0, maxItems(out))) {
     if (!i || typeof i.k !== 'string' || !Object.hasOwn(KINDS, i.k) || KINDS[i.k].tool) continue;
+    if (base && KINDS[i.k].group === 'Game') continue;
+    if (i.k === 'own' && !things.has(i.a)) continue;
     const kind = KINDS[i.k], slot = kind.monster ? 'monster' : i.k;
     if (kind.only) { if (once.has(slot)) continue; once.add(slot); }
-    const o = { k: i.k, x: num(i.x, -H, H, 0), y: num(i.y, 0, 30, 0), z: num(i.z, -H, H, 0), r: num(i.r, 0, 3, 0) | 0 };
+    const o = { k: i.k, x: num(i.x, -H, H, 0), y: num(i.y, y0, y1, 0), z: num(i.z, -H, H, 0), r: num(i.r, 0, 3, 0) | 0 };
     if (i.k === 'wall') o.l = num(i.l, 0.25, 60, 1);
-    if (i.k === 'wall' || i.k === 'doorway') { o.h = num(i.h, 0, 2, 1) | 0; o.m = oneOf(i.m, LOOKS, 'concrete'); }
+    if (i.k === 'wall' || i.k === 'doorway') { o.h = num(i.h, 0, 2, 1) | 0; o.m = surface(i.m, LOOKS, 'concrete'); }
+    if (i.k === 'own') o.a = i.a;
     out.items.push(o);
   }
-  if (!once.has('start')) out.items.unshift({ k: 'start', x: 0, y: 0, z: 0, r: 0 });
+  if (!base && !once.has('start')) out.items.unshift({ k: 'start', x: 0, y: 0, z: 0, r: 0 });
   return out;
 }
 
@@ -122,7 +172,7 @@ export const store = {
 };
 
 // ---------------------------------------------------------------- map <-> short text (used by links and by sending)
-const MAX_TEXT = 200000, MAX_JSON = 1000000;
+const MAX_TEXT = 3500000, MAX_JSON = 3500000;
 async function pump(bytes, stream, max) {
   const parts = []; let n = 0;
   const rd = new Blob([bytes]).stream().pipeThrough(stream).getReader();
@@ -137,7 +187,7 @@ async function pump(bytes, stream, max) {
 }
 export async function encodeMap(m) {
   const b = await pump(new TextEncoder().encode(JSON.stringify(m)), new CompressionStream('deflate-raw'), MAX_TEXT);
-  let s = ''; for (const c of b) s += String.fromCharCode(c);
+  let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 export async function decodeMap(text) {
@@ -150,7 +200,7 @@ export async function decodeMap(text) {
 // levels/1.txt, 2.txt, ... are read in order. Each says "add <map>" (a map already in keeps its place and is
 // replaced) or "remove <map id>". Files are only ever added, so two changes can never clash.
 export async function readGameMaps() {
-  const maps = []; let last = 0;
+  let maps = [], last = 0;
   for (let from = 1; from < 500; from += 4) {
     const texts = await Promise.all([0, 1, 2, 3].map((k) => fetch(`./levels/${from + k}.txt`, { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : null)).catch(() => null)));
     for (const [k, t] of texts.entries()) {
@@ -159,12 +209,13 @@ export async function readGameMaps() {
       const [what, data] = t.trim().split(/\s+/);
       try {
         if (what === 'remove') { const i = maps.findIndex((m) => m.id === data); if (i >= 0) maps.splice(i, 1); }
-        if (what === 'add') { const m = await decodeMap(data), i = maps.findIndex((o) => o.id === m.id); if (i >= 0) maps[i] = m; else maps.push(m); }
+        if (what === 'add') { const m = await decodeMap(data); if (m.base) maps = maps.filter((o) => o.base !== m.base || o.id === m.id);      // one set of changes per level
+          const i = maps.findIndex((o) => o.id === m.id); if (i >= 0) maps[i] = m; else maps.push(m); }
       } catch (e) { /* a damaged file never stops the game */ }
     }
     if (texts.every((t) => t === null)) break;
   }
-  return { maps, last };
+  return { maps: maps.filter((m) => !m.base), mods: Object.fromEntries(maps.filter((m) => m.base).map((m) => [m.base, m])), last };
 }
 
 // ---------------------------------------------------------------- sending a map to the headset with a 4-letter code
@@ -238,7 +289,33 @@ export function createKit(g) {
     tile: () => lam({ map: TEX.wallBlue }), black: () => lam({ color: 0x0b0a0d }),
     hedge: () => lam({ map: PHOTO.grass, color: 0x6f9a58 }),
   };
-  const wallMat = (m) => once('wall ' + m, paint[m] || (() => photoMat(m)));
+  // your own pictures, by id. Registering a changed picture under the same id replaces the old one.
+  const pics = new Map(), things = new Map();
+  const picMat = (id, kind) => {
+    const p = pics.get(id);
+    if (!p) return photoMat('concrete');
+    const key = kind + id;
+    if (!cache[key]) {
+      const t = new THREE.TextureLoader().load(p.d, (tx) => {
+        if (tx.image.width > 1024 || tx.image.height > 1024) { tx.image = document.createElement('canvas'); tx.needsUpdate = true; }     // never trust a picture's size
+      });
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      t.wrapS = t.wrapT = kind === 'tile ' ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      cache[key] = kind === 'card ' ? new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide }) : lam({ map: t, alphaTest: 0.1 });
+    }
+    return cache[key];
+  };
+  function setAssets(m) {
+    for (const p of m.pics || []) {
+      const old = pics.get(p.id);
+      if (old && old.d !== p.d) for (const k of ['tile ', 'card ', 'face ']) delete cache[k + p.id];
+      pics.set(p.id, p);
+    }
+    for (const a of m.things || []) things.set(a.id, a);
+  }
+  const isPic = (m) => pics.has(m);
+  const tileOf = (m, table = LOOKS) => (isPic(m) ? pics.get(m).t : (table[m] || [0, 2])[1]);
+  const wallMat = (m) => (isPic(m) ? picMat(m, 'tile ') : once('wall ' + m, paint[m] || (() => photoMat(m))));
   const floorPaint = {
     grass: () => photoMat('grass', { color: 0xc8e0a8 }), dirt: () => photoMat('culvert_floor'),
     wood: () => lam({ map: canvasTex(256, (c, s) => {
@@ -252,7 +329,7 @@ export function createKit(g) {
     checker: () => lam({ map: canvasTex(128, (c) => { c.fillStyle = '#eeeae6'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#17151a'; c.fillRect(0, 0, 64, 64); c.fillRect(64, 64, 64, 64); }) }),
     tile: () => lam({ map: TEX.floor }),
   };
-  const floorMat = (f) => once('floor ' + f, floorPaint[f] || (() => photoMat(f)));
+  const floorMat = (f) => (isPic(f) ? picMat(f, 'tile ') : once('floor ' + f, floorPaint[f] || (() => photoMat(f))));
   const col = (hex) => once('col ' + hex, () => lam({ color: hex }));
   const wood = () => floorMat('wood');
   const image = (file) => once('img ' + file, () => { const t = photo(file); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; });
@@ -270,11 +347,11 @@ export function createKit(g) {
   const make = {
     wall(o, i) {
       const h = WALL_H[i.h], m = bx(o, i.l + WALL_T, h, WALL_T, wallMat(i.m), 0, 0, 0);
-      m.userData.tile = LOOKS[i.m][1];
+      m.userData.tile = tileOf(i.m);
     },
     doorway(o, i) {
       const h = WALL_H[i.h], top = 2.2, trim = col(0xf4efe8), open = DOOR_W - WALL_T;
-      if (h > top) bx(o, DOOR_W - WALL_T, h - top, WALL_T, wallMat(i.m), 0, top, 0).userData.tile = LOOKS[i.m][1];
+      if (h > top) bx(o, DOOR_W - WALL_T, h - top, WALL_T, wallMat(i.m), 0, top, 0).userData.tile = tileOf(i.m);
       for (const s of [-1, 1]) bx(o, 0.08, top, WALL_T + 0.06, trim, s * (open / 2 - 0.04), 0, 0);
       bx(o, open, 0.08, WALL_T + 0.06, trim, 0, top - 0.08, 0);
     },
@@ -376,6 +453,18 @@ export function createKit(g) {
     bigeye(o) { pic(o, 'field_eye.png', 4.4, 3, 3, { face: 'stare' }); },
     cloud(o) { pic(o, 'plain_cloud1.png', 4.2, 2, 5, { bob: 0.2 }); },
     smile(o) { pic(o, 'hill_sun.png', 6, 6, 9, { bob: 0.15 }); },
+    own(o, i) {
+      const a = things.get(i.a) || { s: 'box', p: 'concrete', w: 1, h: 1, d: 1, solid: true }, mine = isPic(a.p);
+      const face = () => (mine ? picMat(a.p, 'card ') : once('flat ' + a.p, () => { const c = wallMat(a.p).clone(); c.side = THREE.DoubleSide; return c; }));
+      if (a.s === 'card') { pic(o, '', a.w, a.h, a.h / 2, { material: face() }); return; }
+      if (a.s === 'sign') { add(o, new THREE.PlaneGeometry(a.w, a.h), face(), 0, a.h / 2, 0); if (a.solid) o.boxes.push([0, 0, 0, a.w, a.h, 0.06]); return; }
+      const m = mine ? picMat(a.p, 'face ') : wallMat(a.p);
+      const geo = a.s === 'box' ? new THREE.BoxGeometry(a.w, a.h, a.d) : a.s === 'ball' ? new THREE.SphereGeometry(0.5, 28, 18).scale(a.w, a.h, a.d) : new THREE.CylinderGeometry(0.5, 0.5, 1, 28).scale(a.w, a.h, a.d);
+      const k = add(o, geo, m, 0, a.h / 2, 0);
+      if (a.s === 'box' && !mine) k.userData.tile = tileOf(a.p);
+      const r = a.s === 'ball' ? 0.75 : a.s === 'tube' ? 0.85 : 1;             // round things get a slightly smaller box to bump into
+      if (a.solid) o.boxes.push([0, a.s === 'ball' ? a.h * 0.1 : 0, 0, a.w * r, a.s === 'ball' ? a.h * 0.85 : a.h, a.d * r]);
+    },
   };
 
   const V = new THREE.Vector3(), N = new THREE.Vector3();
@@ -400,6 +489,38 @@ export function createKit(g) {
     const boxes = o.boxes.map(([x, y0, z, w, h, d]) =>
       new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, y0 + h / 2, z), new THREE.Vector3(w, h, d)).applyMatrix4(o.group.matrixWorld));
     return { group: o.group, boxes };
+  }
+
+  // ---- repainting the game's own levels. A surface is known by its look (kind, colour, has a picture) and its
+  // number among surfaces with that look, so it is found again each time the level is built.
+  function surfaces(root) {
+    const byKey = new Map(), keys = new Map(), count = {};
+    root.traverse((o) => {
+      if (!o.isMesh || !o.geometry.attributes.uv) return;
+      for (const m of [].concat(o.material)) {
+        if (!m.color || keys.has(m)) continue;
+        const look = `${m.type}:${m.color.getHexString()}:${m.map ? 1 : 0}`, k = `${look}#${count[look] = (count[look] || 0) + 1}`;
+        keys.set(m, k); byKey.set(k, m);
+      }
+    });
+    return { byKey, keys };
+  }
+  // returns a function that puts everything back
+  function repaint(found, list) {
+    const undo = [];
+    for (const { i, m } of list) {
+      const t = found.byKey.get(i);
+      if (!t) continue;
+      const from = wallMat(m), old = { map: t.map, color: t.color.clone(), normalMap: t.normalMap, emissiveMap: t.emissiveMap };
+      let map = from.map || null;
+      if (map) { map = map.clone(); map.version = 0; if (old.map) { map.repeat.copy(old.map.repeat); map.wrapS = map.wrapT = THREE.RepeatWrapping; } const go = map, ready = () => { if (go.image && go.image.width) go.needsUpdate = true; else setTimeout(ready, 100); }; ready(); }
+      t.map = map; t.color.copy(from.color);
+      if ('normalMap' in t) t.normalMap = null;
+      if (old.emissiveMap) t.emissiveMap = map;
+      t.needsUpdate = true;
+      undo.push(() => { t.map = old.map; t.color.copy(old.color); if ('normalMap' in t) t.normalMap = old.normalMap; if ('emissiveMap' in t) t.emissiveMap = old.emissiveMap; t.needsUpdate = true; });
+    }
+    return () => { for (const f of undo.reverse()) f(); };
   }
 
   // flat pictures turn to face the viewer; some bob up and down
@@ -452,5 +573,5 @@ export function createKit(g) {
     night: { bg: () => once('nightBg', () => new THREE.Color(0x020206)), fog: [0x020206, 4, 34], hemi: [0x6a78a8, 0x151820, 0.12], sun: [0x8090c0, 0.02, [5, 26, 9]], tone: 0, torch: true },
   };
 
-  return { build, merge, faceViewer, wallMat, floorMat, skies };
+  return { build, merge, faceViewer, wallMat, floorMat, skies, setAssets, tileOf, floorHas: isPic, surfaces, repaint, thing: (id) => things.get(id) };
 }
