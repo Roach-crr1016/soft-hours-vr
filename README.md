@@ -14,16 +14,20 @@ A small dreamcore VR horror game. You move only with your hands: put them on the
 
 ## Make your own map
 
-Press **MY MAPS** in the main menu, then **+ MAKE A NEW MAP**. You build with a mouse and keyboard on a computer.
+Only the game's owner makes maps: press **map maker** in the main menu, type the password (once per browser), then **+ MAKE A NEW MAP**. You build with a mouse and keyboard on a computer.
 
 - **Walls:** drag to draw a wall or a whole room. Click a wall with the Doorway tool to cut an opening.
 - **Game:** where you start, the exit door, one monster (the winged eye or the tall figure) and music boxes. Touching the exit door is how you escape. If there are music boxes, the door only works once you have found them all.
 - **Props and weird things:** click to place, R turns them, and they stack on top of each other.
 - **Right-hand panel:** wall style and height, map size, floor, sky, edge, ceiling, black and white, and how the monster moves. The monster walks round walls and through doorways, and can't catch you through a wall.
 - Right-drag turns the view, the wheel zooms, WASD moves around, Ctrl+Z undoes. Every change is saved in that browser as you make it.
-- **Play** tries the map straight away. **Send to headset** shows 4 letters: in the headset press MY MAPS, "get a map with a code", and type them. The map is then saved on the headset too. **Copy a link instead** makes a link that holds the whole map.
+- **Play** tries the map straight away. **Send to headset** shows 4 letters: in the headset press map maker, "get a map with a code", and type them. The map is then saved on the headset too. **Copy a link instead** makes a link that holds the whole map.
 
-Your own maps are single player for now. `maps.js` holds what a map is and everything you can place, `editor.js` is the builder screen, and `buildCustomLevel` in `game.js` turns a map into a level.
+**Add to game** makes a map a level for everyone, after level 9 (`?level=10` and up). It opens GitHub with a new file in `levels/` filled in; committing it needs write access to this repository, which is what really stops anyone else from adding levels. The password only hides the map maker, because all the code of a web page is public. **Update level** replaces an added map and **Take out** removes it, both with another new file.
+
+To change the password, replace `MAKER_HASH` in `game.js` with the PBKDF2-SHA-256 hash of the new one (salt `soft-hours-maker`, 300,000 rounds, hex).
+
+Added levels work in multiplayer; maps you are only trying out are single player. `maps.js` holds what a map is and everything you can place, `editor.js` is the builder screen, and `buildCustomLevel` in `game.js` turns a map into a level.
 
 ## Files
 

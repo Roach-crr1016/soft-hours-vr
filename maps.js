@@ -146,6 +146,27 @@ export async function decodeMap(text) {
   return cleanMap(JSON.parse(new TextDecoder().decode(await pump(b, new DecompressionStream('deflate-raw'), MAX_JSON))));
 }
 
+// ---------------------------------------------------------------- Darren's maps that are part of the game
+// levels/1.txt, 2.txt, ... are read in order. Each says "add <map>" (a map already in keeps its place and is
+// replaced) or "remove <map id>". Files are only ever added, so two changes can never clash.
+export async function readGameMaps() {
+  const maps = []; let last = 0;
+  for (let from = 1; from < 500; from += 4) {
+    const texts = await Promise.all([0, 1, 2, 3].map((k) => fetch(`./levels/${from + k}.txt`, { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : null)).catch(() => null)));
+    for (const [k, t] of texts.entries()) {
+      if (t === null) continue;
+      last = from + k;
+      const [what, data] = t.trim().split(/\s+/);
+      try {
+        if (what === 'remove') { const i = maps.findIndex((m) => m.id === data); if (i >= 0) maps.splice(i, 1); }
+        if (what === 'add') { const m = await decodeMap(data), i = maps.findIndex((o) => o.id === m.id); if (i >= 0) maps[i] = m; else maps.push(m); }
+      } catch (e) { /* a damaged file never stops the game */ }
+    }
+    if (texts.every((t) => t === null)) break;
+  }
+  return { maps, last };
+}
+
 // ---------------------------------------------------------------- sending a map to the headset with a 4-letter code
 // Same free PeerJS introduction service as multiplayer. The map goes straight from one browser to the other.
 const PREFIX = 'softhours-map-v1-', LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ', CHUNK = 8000;

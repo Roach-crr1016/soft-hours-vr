@@ -75,7 +75,7 @@ const HTML = `
 </div>
 <div id="edSend" hidden><div role="dialog" aria-labelledby="edSendH">
   <h2 id="edSendH">Send to headset</h2>
-  <ol><li>Open the game in your headset.</li><li>Press MY MAPS, then "get a map with a code".</li><li>Type these letters:</li></ol>
+  <ol><li>Open the game in your headset.</li><li>Press "map maker" (type your password the first time), then "get a map with a code".</li><li>Type these letters:</li></ol>
   <div id="edCode"></div>
   <p id="edSendMsg" role="status"></p>
   <button id="edLink">Copy a link instead</button> <button id="edSendX">Close</button>
@@ -391,7 +391,7 @@ export function createEditor({ THREE, renderer, kit: getKit, store, sendMap, enc
       try {
         const url = location.origin + location.pathname + '#map=' + await encodeMap(map);
         await navigator.clipboard.writeText(url);
-        $('edSendMsg').textContent = 'Link copied. Opening it on any device adds this map to the game there.';
+        $('edSendMsg').textContent = 'Link copied. Anyone who opens it can play this map.';
       } catch (e) { $('edSendMsg').textContent = 'The link could not be copied.'; }
     });
     THREE.DefaultLoadingManager.onLoad = () => { dirtyThumbs = true; };

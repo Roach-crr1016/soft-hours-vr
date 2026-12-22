@@ -2,7 +2,7 @@
 // Movement: hands-only push locomotion. Your hands stick to whatever they touch,
 // and moving a stuck hand moves your body the opposite way. Let go mid-push to fling.
 import * as THREE from 'three';
-import { createKit, store, cleanMap, encodeMap, decodeMap, sendMap, getMap, CEILING, SPEEDS, FLOORS } from './maps.js';
+import { createKit, store, cleanMap, encodeMap, decodeMap, sendMap, getMap, readGameMaps, CEILING, SPEEDS, FLOORS } from './maps.js';
 import { createEditor } from './editor.js';
 
 // ---------------------------------------------------------------- tuning
@@ -3144,11 +3144,12 @@ function buildNurseryLevel() {
 // ================================================================ YOUR OWN MAPS (Darren 2026-12-22: "build it myself")
 // Turns a map made in the map maker (editor.js, maps.js) into a playable level.
 let customMap = null;      // the map being played, or null
+let gameMaps = [];         // Darren's maps that are part of the game: level 10, 11, ... (read from levels/ at startup)
 let customDone = null;     // where to go after escaping; null = play the map again
 let kitCache = null;
 const mapKit = () => kitCache || (kitCache = createKit({ PHOTO, TEX, photoMat, canvasTex, boxGeo, photo, houseParts, HOUSE_BOXES, HOUSE_COLORS, EYE_TEX, glowTex }));
 
-function buildCustomLevel(map) {
+function buildCustomLevel(map, index = -1) {      // index: its place among the added levels, or -1 when just trying a map
   const kit = mapKit(), root = new THREE.Group(), H = map.size / 2, sky = kit.skies[map.sky];
   buildRoot = root;
   const L = { name: 'custom', root, monster: null, uniques: [], uniqueBoxes: [], memories: [], tvColour: !map.bw, flashlight: !!sky.torch };
@@ -3278,6 +3279,7 @@ function buildCustomLevel(map) {
     return aim;
   };
   let thinkT = 0;
+  L.canCatch = () => _head.y < 3.4 && (M.dist < 0.35 || lineOfSight(_head, _wHead));     // when a friend's game runs the monster
   const speed = SPEEDS[map.speed];
   L.stepMonster = (dt) => {
     const w = M.group;
@@ -3288,12 +3290,20 @@ function buildCustomLevel(map) {
     _wdir.copy(_wHead).sub(_head).normalize();
     const visible = lineOfSight(_head, _wHead);
     M.seen = visible && M.dist < 40 && _fwd.dot(_wdir) > Math.cos(0.75);
-    w.rotation.y = Math.atan2(_head.x - w.position.x, _head.z - w.position.z);
+    // with friends in the level it hunts whoever is nearest, and freezes while anyone looks at it
+    let tx = _head.x, tz = _head.z, near = M.dist, watched = M.seen;
+    if (net) for (const r of net.remotes.values()) {
+      if (!r.here) continue;
+      if (r.sees) watched = true;
+      const d = Math.hypot(r.head.x - w.position.x, r.head.z - w.position.z);
+      if (d < near) { near = d; tx = r.head.x; tz = r.head.z; }
+    }
+    w.rotation.y = Math.atan2(tx - w.position.x, tz - w.position.z);
     if (M.timer > 0) { M.timer -= dt; return; }
-    if (map.rule === 'always' || !M.seen) {
+    if (map.rule === 'always' || !watched) {
       thinkT -= dt;
-      if (thinkT <= 0) { thinkT = 0.3; spread(_head.x, _head.z); }
-      const to = nextStep(w.position.x, w.position.z, _head.x, _head.z);
+      if (thinkT <= 0) { thinkT = 0.3; spread(tx, tz); }
+      const to = nextStep(w.position.x, w.position.z, tx, tz);
       if (to) {
         const dx = to[0] - w.position.x, dz = to[1] - w.position.z, d = Math.hypot(dx, dz);
         if (d > 0.01) { const s = Math.min(d, speed * dt); w.position.x += dx / d * s; w.position.z += dz / d * s; }
@@ -3329,7 +3339,7 @@ function buildCustomLevel(map) {
     L.sunOffset = sky.sun[2];
     renderer.toneMapping = sky.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = sky.tone || 1;
   };
-  L.next = 'custom'; L.onFinished = customDone;
+  if (index < 0) { L.next = 'custom'; L.onFinished = customDone; } else L.next = index + 1 < gameMaps.length ? 'map' + (index + 1) : 'end';
   buildRoot = scene;
   return L;
 }
@@ -4239,7 +4249,8 @@ function loadLevel(name, withSeed) {
   seed = withSeed !== undefined ? withSeed | 0 : (seed * 16807 + 12345) | 0;
   levelSeed = seed;
   wrapOff.set(0, 0, 0);
-  L = name === 'custom' ? buildCustomLevel(customMap) : name === 'nursery' ? buildNurseryLevel() : name === 'party' ? buildPartyLevel() : name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
+  const added = /^map(\d+)$/.exec(name);                    // 'map0' is level 10
+  L = added ? buildCustomLevel(gameMaps[added[1]], +added[1]) : name === 'custom' ? buildCustomLevel(customMap) : name === 'nursery' ? buildNurseryLevel() : name === 'party' ? buildPartyLevel() : name === 'hill' ? buildHillLevel() : name === 'bench' ? buildBenchLevel() : name === 'field' ? buildFieldLevel() : name === 'plain' ? buildPlainLevel() : name === 'tunnel' ? buildTunnel() : name === 'void' ? buildVoid() : buildNeighbourhood();
   scene.add(L.root);
   groundAt = L.groundAt || null;
   L.env();
@@ -4477,6 +4488,7 @@ function loop() {
     fade.material.color.set(0xffffff);
     if (L.stepExit) L.stepExit(stateTimer);
     fade.material.opacity = L.exitFadeAt !== undefined ? clamp((stateTimer - L.exitFadeAt) / 0.9, 0, 1) : clamp(stateTimer / 2.5, 0, 1);
+    if (L.name === 'nursery' && gameMaps.length) L.next = 'map0';     // after level 9 come the maps Darren added
     const hold = L.exitHold || (L.next === 'end' ? 9 : 3.5);
     if (stateTimer > hold) {
       if (L.onFinished) { L.onFinished(); return; }
@@ -4909,7 +4921,7 @@ const $ = (id) => document.getElementById(id);
 
 // main menu: pick single player, host (get a code to share) or join (type a friend's code), then start
 function showPanel(name) {
-  for (const p of ['modePanel', 'joinPanel', 'netPanel', 'playPanel', 'mapsPanel', 'getPanel']) $(p).hidden = true;
+  for (const p of ['modePanel', 'joinPanel', 'netPanel', 'playPanel', 'mapsPanel', 'getPanel', 'makerPanel', 'addPanel']) $(p).hidden = true;
   for (const p of name) $(p).hidden = false;
 }
 function netStatus(t, ok) {
@@ -4947,7 +4959,7 @@ $('joinGo').addEventListener('click', doJoin);
 $('codeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
 for (const b of document.querySelectorAll('.backBtn')) b.addEventListener('click', () => {
   if (net) { location.reload(); return; }   // leaving a room: start clean
-  if (customMap) { useMap(null); showMaps(); return; }
+  if (customMap || /^map/.test(levelName)) { useMap(null); if (isMaker()) { showMaps(); return; } }
   showPanel(['modePanel']);
 });
 
@@ -4973,8 +4985,56 @@ function leavePlay() {
   sfx.threat(0, false); sfx.hiss(null, 0); sfx.whisper(0, _head); sfx.music(null, 0);
 }
 $('backPlay').addEventListener('click', () => { if (customDone) customDone(); else { leavePlay(); menu.style.display = 'flex'; } });
+// Only Darren makes maps (2026-12-22). The password keeps the map maker out of other players' way, but this is a
+// public page, so it is a curtain, not a vault. The real lock is GitHub: a map only becomes a level when someone
+// who can write to the repository commits it to levels/.
+const MAKER_KEY = 'softhours.maker', MAKER_HASH = '56c710a9593a7da723b663c8c64b227e8b1ead84fc8e682179245c76cfa551ab';
+const isMaker = () => { try { return localStorage.getItem(MAKER_KEY) === MAKER_HASH; } catch (e) { return false; } };
+async function hashOf(text) {
+  const enc = new TextEncoder(), key = await crypto.subtle.importKey('raw', enc.encode(text), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('soft-hours-maker'), iterations: 300000 }, key, 256);
+  return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function unlock() {
+  $('makerMsg').textContent = 'checking\u2026';
+  try {
+    if (await hashOf($('makerIn').value.trim().toLowerCase()) !== MAKER_HASH) { $('makerMsg').textContent = 'that is not the password'; return; }
+    localStorage.setItem(MAKER_KEY, MAKER_HASH);
+    $('makerIn').value = ''; $('makerMsg').textContent = '';
+    showMaps();
+  } catch (e) { $('makerMsg').textContent = 'this browser cannot check the password'; }
+}
+$('makerGo').addEventListener('click', unlock);
+$('makerIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') unlock(); });
+
+// ---- adding a map to the game: a GitHub page with the new level file filled in, for Darren to commit
+const REPO = 'Roach-crr1016/soft-hours-vr';
+async function nextLevelFile() {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/levels`, { cache: 'no-store' });
+    if (r.status === 404) return 1;
+    if (r.ok) return Math.max(0, ...(await r.json()).map((f) => parseInt(f.name, 10) || 0)) + 1;
+  } catch (e) { /* fall through */ }
+  return (await readGameMaps()).last + 1;
+}
+async function publish(name, text, removing) {
+  showPanel(['addPanel']);
+  $('addTitle').textContent = removing ? `Take "${name}" out of the game` : `Add "${name}" to the game`;
+  $('addLink').hidden = true; $('addMsg').textContent = 'getting it ready\u2026';
+  const file = `levels/${await nextLevelFile()}.txt`, base = `https://github.com/${REPO}/new/main?filename=${encodeURIComponent(file)}`;
+  const full = `${base}&value=${encodeURIComponent(text)}`, fits = full.length < 7000;
+  let copied = true;
+  try { await navigator.clipboard.writeText(text); } catch (e) { copied = false; }        // a spare copy, in case GitHub's box comes up empty
+  if (!fits && !copied) { $('addMsg').textContent = 'this map is too big to fill in for you, and copying it failed'; return; }
+  $('addLink').href = fits ? full : base; $('addLink').hidden = false;
+  $('addMsg').textContent = (copied ? 'If the big box on GitHub is empty, paste into it (your map is already copied). ' : '')
+    + 'On GitHub, press the green "Commit changes" button, then press it again. Everyone gets the change a few minutes later.';
+}
+$('addBack').addEventListener('click', showMaps);
+
 function showMaps() {
-  showPanel(['mapsPanel']);
+  if (!isMaker()) { showPanel(['makerPanel']); $('makerIn').focus(); return; }
+  showPanel(['mapsPanel']); $('mapsMsg').textContent = '';
   const list = $('mapList'); list.textContent = '';
   const maps = store.all();
   if (!maps.length) { const p = document.createElement('p'); p.className = 'small'; p.textContent = 'no maps yet'; list.append(p); }
@@ -4984,6 +5044,7 @@ function showMaps() {
     const act = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.addEventListener('click', () => fn(b)); row.append(b); };
     act('PLAY', () => { useMap(m); showPanel(['playPanel']); });
     act('EDIT', () => { menu.style.display = 'none'; editor.open(m); });
+    act(gameMaps.some((g) => g.id === m.id) ? 'UPDATE LEVEL' : 'ADD TO GAME', async () => publish(m.name, 'add ' + await encodeMap(m), false));
     act('DELETE', (b) => {                       // press twice, so a slip never loses a map
       if (b.dataset.sure) { store.remove(m.id); showMaps(); return; }
       b.dataset.sure = '1'; b.textContent = 'SURE?';
@@ -4991,6 +5052,15 @@ function showMaps() {
     });
     list.append(row);
   }
+  const lv = $('levelList'); lv.textContent = '';
+  gameMaps.forEach((m, i) => {
+    const row = document.createElement('div'), name = document.createElement('span'), go = document.createElement('button'), out = document.createElement('button');
+    name.textContent = `Level ${10 + i}: ${m.name}`; go.textContent = 'PLAY'; out.textContent = 'TAKE OUT';
+    go.addEventListener('click', () => { goToLevel('map' + i); $('playName').textContent = m.name; showPanel(['playPanel']); });
+    out.addEventListener('click', () => publish(m.name, 'remove ' + m.id, true));
+    row.append(name, go, out); lv.append(row);
+  });
+  $('levelHead').hidden = !gameMaps.length;
 }
 $('mapsBtn').addEventListener('click', showMaps);
 $('newMapBtn').addEventListener('click', () => { menu.style.display = 'none'; editor.open(null); });
@@ -5007,12 +5077,12 @@ async function fetchMap() {
 $('getGo').addEventListener('click', fetchMap);
 $('getIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') fetchMap(); });
 $('getBack').addEventListener('click', showMaps);
-// a map link: keep the map and offer to play it
+// a map link: offer to play it (and keep it, if you're the map maker)
 async function mapFromLink() {
   const m = /^#map=(.+)$/.exec(location.hash);
   if (!m || state !== 'menu' || editor.isOpen) return;
   history.replaceState(null, '', location.pathname + location.search);
-  try { const map = store.receive(await decodeMap(m[1])); useMap(map); showPanel(['playPanel']); } catch (e) { showMaps(); $('mapsMsg').textContent = 'that map link is broken or cut short'; }
+  try { let map = await decodeMap(m[1]); if (isMaker()) map = store.receive(map); useMap(map); showPanel(['playPanel']); } catch (e) { if (isMaker()) { showMaps(); $('mapsMsg').textContent = 'that map link is broken or cut short'; } }
 }
 addEventListener('hashchange', mapFromLink);
 
@@ -5057,11 +5127,16 @@ function startDesktop(withAudio = true) {
 }
 deskBtn.addEventListener('click', () => { $('backPlay').textContent = '\u2190 BACK TO THE MENU (press Esc, then click here)'; startDesktop(true); });
 mapFromLink();
+readGameMaps().then((r) => {
+  gameMaps = r.maps;
+  const n = Number(params.get('level')) - 10;                        // ?level=10 and up
+  if (gameMaps[n] && state === 'menu' && !customMap && !editor.isOpen) goToLevel('map' + n);
+});
 renderer.setAnimationLoop(loop);
 
 // test hooks (used by the automated check; harmless in play)
 window.__game = { sfx, THREE, rig, camera, hands, velocity, stepHands, resolveBody, colliders, T, startDesktop, renderer, scene,
   stalker, watcher, loadLevel, resetGame, wrapOff, loop, setLevelTime: (t) => { levelTime = t; }, makeAvatar, stepOwnArms, getState: () => state, redWash, fade,
   get net() { return net; }, get levelSeed() { return levelSeed; }, setView: (y, p) => { yaw = y; pitch = p; },
-  editor, useMap, store, cleanMap, mapKit, get L() { return L; }, get state() { return state; }, get found() { return found; } };
+  editor, useMap, goToLevel, showMaps, get gameMaps() { return gameMaps; }, store, cleanMap, mapKit, get L() { return L; }, get state() { return state; }, get found() { return found; } };
 if (params.has('autostart')) startDesktop(false);
